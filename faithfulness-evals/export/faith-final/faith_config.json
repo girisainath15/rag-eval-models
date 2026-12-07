@@ -1,0 +1,6 @@
+{
+  "window": 7999,
+  "serve_max_len": 7999,
+  "threshold": 0.5805715145777218,
+  "base": "jhu-clsp/ettin-encoder-32m"
+}

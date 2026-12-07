@@ -1,0 +1,138 @@
+{
+  "model": "export/faith-final",
+  "threshold": 0.5805715145777218,
+  "sets": {
+    "halubench": {
+      "n": 1600,
+      "at_deployed_threshold": {
+        "n": 1600,
+        "violation_rate": 0.5,
+        "threshold": 0.5805715145777218,
+        "precision": 0.5465116279069767,
+        "recall": 0.76375,
+        "f1": 0.6371220020855057,
+        "accuracy": 0.565,
+        "auc": 0.5834742187499999
+      },
+      "faithful_accepted": 0.36625,
+      "unfaithful_caught": 0.76375,
+      "balanced_accuracy": 0.5650000000000001,
+      "oracle_threshold": {
+        "threshold": 0.8275703517587939,
+        "precision": 0.5151311365164761,
+        "recall": 0.9575,
+        "f1": 0.669873196327066,
+        "accuracy": 0.528125
+      },
+      "by_source": {
+        "DROP": {
+          "n": 400,
+          "auc": 0.556875,
+          "accuracy": 0.56,
+          "f1_unfaithful": 0.6378600823045267
+        },
+        "FinanceBench": {
+          "n": 400,
+          "auc": 0.5043124999999999,
+          "accuracy": 0.4975,
+          "f1_unfaithful": 0.633879781420765
+        },
+        "covidQA": {
+          "n": 400,
+          "auc": 0.6304000000000001,
+          "accuracy": 0.5925,
+          "f1_unfaithful": 0.5995085995085995
+        },
+        "pubmedQA": {
+          "n": 400,
+          "auc": 0.6480750000000001,
+          "accuracy": 0.61,
+          "f1_unfaithful": 0.6722689075630253
+        }
+      },
+      "by_length": {
+        "<=512": {
+          "n": 846,
+          "auc": 0.5924533890726996,
+          "accuracy": 0.5780141843971631
+        },
+        "513-2048": {
+          "n": 402,
+          "auc": 0.522674951110231,
+          "accuracy": 0.5099502487562189
+        },
+        "2049-8192": {
+          "n": 352,
+          "auc": 0.6368845843422114,
+          "accuracy": 0.5965909090909091
+        }
+      }
+    }
+  },
+  "overall": {
+    "n": 1600,
+    "at_deployed_threshold": {
+      "n": 1600,
+      "violation_rate": 0.5,
+      "threshold": 0.5805715145777218,
+      "precision": 0.5465116279069767,
+      "recall": 0.76375,
+      "f1": 0.6371220020855057,
+      "accuracy": 0.565,
+      "auc": 0.5834742187499999
+    },
+    "faithful_accepted": 0.36625,
+    "unfaithful_caught": 0.76375,
+    "balanced_accuracy": 0.5650000000000001,
+    "oracle_threshold": {
+      "threshold": 0.8275703517587939,
+      "precision": 0.5151311365164761,
+      "recall": 0.9575,
+      "f1": 0.669873196327066,
+      "accuracy": 0.528125
+    },
+    "by_source": {
+      "DROP": {
+        "n": 400,
+        "auc": 0.556875,
+        "accuracy": 0.56,
+        "f1_unfaithful": 0.6378600823045267
+      },
+      "FinanceBench": {
+        "n": 400,
+        "auc": 0.5043124999999999,
+        "accuracy": 0.4975,
+        "f1_unfaithful": 0.633879781420765
+      },
+      "covidQA": {
+        "n": 400,
+        "auc": 0.6304000000000001,
+        "accuracy": 0.5925,
+        "f1_unfaithful": 0.5995085995085995
+      },
+      "pubmedQA": {
+        "n": 400,
+        "auc": 0.6480750000000001,
+        "accuracy": 0.61,
+        "f1_unfaithful": 0.6722689075630253
+      }
+    },
+    "by_length": {
+      "<=512": {
+        "n": 846,
+        "auc": 0.5924533890726996,
+        "accuracy": 0.5780141843971631
+      },
+      "513-2048": {
+        "n": 402,
+        "auc": 0.522674951110231,
+        "accuracy": 0.5099502487562189
+      },
+      "2049-8192": {
+        "n": 352,
+        "auc": 0.6368845843422114,
+        "accuracy": 0.5965909090909091
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# macOS (Apple silicon): `pip install torch` already includes MPS support.
+# Linux/Windows CPU-only: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+transformers>=4.48      # ModernBERT / Ettin support
+datasets>=2.20
+numpy
+scikit-learn
+onnx>=1.15
+onnxruntime>=1.17
+certifi                 # HTTPS certificates for the RAGTruth download (macOS python.org installs)
+lettucedetect           # teacher (token-level hallucination detector); only needed with --teacher

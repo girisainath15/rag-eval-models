@@ -1,0 +1,6 @@
+# Inference only (evaluate_rag.py): int8 ONNX on CPU, no torch needed.
+# For training / export, install the requirements.txt inside each *-evals folder instead.
+numpy
+onnxruntime>=1.17
+tokenizers
+transformers>=5.0

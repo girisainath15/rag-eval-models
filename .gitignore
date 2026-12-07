@@ -1,0 +1,22 @@
+# Secrets and local notes (token.txt holds a Hugging Face token)
+token.txt
+.env
+*.token
+
+# Environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+
+# Training data (rebuild with scripts/build_data.py) and PyTorch checkpoints
+*-evals/data/
+*-evals/runs/
+*.pt
+*.safetensors
+
+# Exports: keep only the int8 ONNX model, tokenizer, config and unseen-data report
+*-evals/export/**/model.onnx
+*-evals/export/**/unseen_predictions.jsonl
