@@ -41,11 +41,156 @@ from evaluate_rag import evaluate
 evaluate(question, chunks, answer)   # chunks: list[str] of retrieved passages
 ```
 
+## Web UI
+
+A browser UI and API for the four evaluators:
+
+- **Evaluate**: type a query, context chunks and an answer, pick metrics, and see scores against
+  thresholds, per-chunk relevance, a per-sentence faithfulness breakdown and highlighted hallucinated words.
+- **Batch & speed**: upload a CSV / TSV / JSONL / JSON file, or sample the bundled HaluBench data, then run it.
+  You get live **CPU and memory meters** (whole machine, this server, per core, 2-minute history) and
+  **results streamed record by record** as they finish. Throughput, ms per row, latency p50/p95, time per
+  metric, and average and peak CPU and memory are recorded for every run, and a run history lets you compare speeds.
+- **Results**: pass rates, accuracy / AUC against labels (when the file has a `label` column), a per-source
+  breakdown, a searchable, filterable and sortable table, full-row details with highlights, and CSV / JSONL download.
+
+### Run it locally
+
+```bash
+git clone https://github.com/girisainath15/rag-eval-models.git
+cd rag-eval-models
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r app/requirements.txt           # inference deps + fastapi, uvicorn, python-multipart, psutil
+uvicorn app.server:app --port 8000            # run from the repo root
+```
+
+Open <http://localhost:8000>. The status in the top right turns green ("4 models ready") after about 1 second.
+
+### Try it
+
+1. **Evaluate** tab: choose the example *One claim not supported*, tick *Per-sentence faithfulness breakdown*,
+   then click **Evaluate**. The invented claim is flagged and highlighted.
+2. **Batch & speed** tab → **Upload a file** → `samples/halubench_1000.csv`. Check the detected columns and the preview.
+   Pick a batch size (1 = one record at a time, 32 = higher throughput), and leave *Rows* empty for all 1,000
+   or enter e.g. `100` for a quick run. Click **Run evaluation**, then watch the System load meters and the Live results table.
+3. **Results** tab: summary, agreement with labels, by-source table, filters (e.g. *Hallucinated*, *Faithfulness ≠ label*),
+   click any row for details (← / → to move), download CSV / JSONL.
+4. Instead of uploading, **HaluBench sample** draws N rows from the bundled 14,900, balanced across the sources you select.
+
+Headless speed test with the same engine, e.g. on a VM over SSH:
+
+```bash
+python -m app.bench --file samples/halubench_1000.jsonl --batch 32
+python -m app.bench --halubench 1000 --batch 1 8 32 128          # compare batch sizes
+python -m app.bench --halubench 500 --sources DROP pubmedQA --out scores.csv
+```
+
+The API is documented at <http://localhost:8000/api/docs>.
+
+### Speed and memory: what to expect
+
+Speed and memory depend almost entirely on **context length**. Measured on an Apple M5 laptop (10 cores, int8, all 4 metrics):
+
+| Input | Speed | Server memory |
+|---|---|---|
+| One short query / context / answer (Evaluate tab) | ~30–40 ms total | ~0.4 GB |
+| Mixed HaluBench rows (batch 8, includes covidQA) | ~1.3 rows/s, ~4.7 cores busy | peaks ~11–12 GB |
+| Longest covidQA rows (~30K characters, at the 8K-token window) | ~6.6 s/row | peaks ~10–14 GB |
+| Same rows with `MAX_LEN=2048` | ~3.2 s/row | peaks ~6 GB |
+
+All 1,000 rows of `halubench_1000.csv` take roughly 10–15 minutes on that laptop (estimated from partial runs).
+The 167 covidQA rows (median 16K characters) take most of that time. For a quick test, deselect covidQA in the
+HaluBench sample, or set *Rows*. `MAX_LEN=2048` speeds up long contexts and lowers memory, but on the longest rows
+it changed 5 of 24 verdicts, so keep the default when accuracy matters. Batched scores can differ by about ±0.01
+from batch size 1 because the int8 models quantize per batch.
+
+### Settings (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8000` | Docker only: port inside the container |
+| `ORT_THREADS` | `0` | ONNX Runtime threads; 0 = all cores |
+| `MAX_LEN` | `0` | Token window; 0 = models' 8K window. Lower = faster and less memory on long contexts; scores shift |
+| `MAX_BATCH_TOKENS` | `16384` | Tokens per model call |
+| `MAX_ROWS` | `50000` | Rows kept per uploaded file |
+| `MAX_UPLOAD_MB` | `200` | Upload size limit |
+| `APP_USERNAME`, `APP_PASSWORD` | unset | Set both to require a login (HTTP Basic) for everything except `/healthz` |
+
+Runs are kept in memory (the last 30) and cleared when the server restarts. Download results you want to keep.
+
+## Deploy on a VM with Docker
+
+The image runs the UI, the API and all four models on CPU. No GPU, torch or internet access is needed at
+runtime; the models and sample data are inside the image.
+
+**VM size:** 4+ vCPUs (more cores = faster) and **16 GB RAM** if you will evaluate long contexts at the default
+8K-token window. With 8 GB, set `MAX_LEN: "2048"` in `docker-compose.yml` or keep contexts short. The image is about 1 GB on disk.
+
+**1. Install Docker and git** (Ubuntu / Debian):
+
+```bash
+sudo apt-get update && sudo apt-get install -y git curl
+curl -fsSL https://get.docker.com | sudo sh            # Docker Engine + compose plugin
+sudo usermod -aG docker $USER && newgrp docker          # use docker without sudo
+```
+
+**2. Clone and start:**
+
+```bash
+git clone https://github.com/girisainath15/rag-eval-models.git
+cd rag-eval-models
+docker compose up -d --build                            # first build takes a few minutes
+docker compose ps                                       # wait for STATUS "healthy"
+curl http://localhost:8000/healthz                      # {"ok":true}
+```
+
+Build on the VM itself: that gives an image for the VM's CPU architecture (x86-64 or ARM).
+
+**3. Open it:** http://&lt;vm-ip&gt;:8000. Allow inbound TCP 8000 in the VM's firewall or cloud security group
+(`sudo ufw allow 8000/tcp` with ufw). On a public IP, **turn on the login** first: uncomment `APP_USERNAME`
+and `APP_PASSWORD` in `docker-compose.yml`, set your own values, and run `docker compose up -d`.
+Alternatively, keep the port closed and use an SSH tunnel: `ssh -L 8000:localhost:8000 user@vm-ip`, then open http://localhost:8000.
+
+**4. Test it:** the same steps as [Try it](#try-it). To upload a file from your laptop, use the browser.
+For a headless benchmark inside the container:
+
+```bash
+docker compose exec rag-eval python -m app.bench --file samples/halubench_1000.jsonl --batch 32
+```
+
+**Day-to-day:**
+
+```bash
+docker compose logs -f                                  # server logs
+docker stats rag-eval                                   # container CPU / memory
+docker compose down                                     # stop
+git pull && docker compose up -d --build                # update to the latest version
+```
+
+To cap resources, uncomment `cpus` / `mem_limit` in `docker-compose.yml`. The UI's meters then report against those limits.
+If you use a reverse proxy (nginx, Caddy), turn off response buffering for `/api/jobs/*/stream` (the live
+results use Server-Sent Events). The server already sends `X-Accel-Buffering: no` for nginx.
+
+## Sample data
+
+`samples/` holds the full HaluBench set (14,900 rows), a balanced 1,000-row sample as CSV and JSONL, and a
+small multi-chunk example. See [samples/README.md](samples/README.md) for the file format. HaluBench is
+**CC BY-NC 2.0 (non-commercial use only)**; attribution is in that file.
+
 ## What's in the repo
 
 ```
 evaluate_rag.py              runs all four evaluators on one (question, chunks, answer)
 requirements.txt             inference-only dependencies
+app/                         web UI + API (FastAPI) and the CLI benchmark
+  engine.py                  batched scoring with the four ONNX models
+  jobs.py, sources.py        batch runs, file parsing, HaluBench sampling
+  system.py                  CPU / memory sampling (container-aware)
+  server.py, static/         API, Server-Sent Events stream, single-page UI (no CDN; works offline)
+  bench.py                   python -m app.bench
+  requirements.txt           UI dependencies
+samples/                     test data (see samples/README.md)
+Dockerfile, docker-compose.yml, .dockerignore
 <project>-evals/
   <pkg>/                     library code (data, training helpers, metrics, ONNX inference)
   scripts/                   build_data -> train -> evaluate -> export -> infer -> eval_unseen
@@ -56,6 +201,14 @@ requirements.txt             inference-only dependencies
 
 Not included (regenerated by the scripts): training data (`data/`), PyTorch checkpoints (`runs/`),
 fp32 `model.onnx` (over GitHub's 100 MB file limit), and unseen-set prediction dumps.
+
+### Known model behaviour
+
+- Faithfulness and hallucination reliably catch **added or changed facts** (wrong numbers, invented claims)
+  but can miss answers that **contradict an exclusion** stated in the context (for example "covers water
+  damage" when the context says it does not).
+- The context-relevance threshold (0.89) is strict: clearly relevant passages scoring around 0.8 are marked
+  "not relevant". Tune it on your own labelled examples if needed (`context-evals/export/ctx-final/ctx_config.json`).
 
 ## Models
 

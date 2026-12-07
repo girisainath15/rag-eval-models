@@ -1,0 +1,20 @@
+services:
+  rag-eval:
+    build: .
+    image: rag-eval:latest
+    container_name: rag-eval
+    ports:
+      - "8000:8000"
+    environment:
+      ORT_THREADS: "0"            # 0 = all cores the container can use
+      MAX_LEN: "0"                # 0 = models' 8K-token window; 2048 = ~2x faster, ~half the memory on long contexts, scores shift
+      MAX_BATCH_TOKENS: "16384"
+      MAX_ROWS: "50000"           # per uploaded file
+      MAX_UPLOAD_MB: "200"
+      # Set both to require a login (recommended on a public VM):
+      # APP_USERNAME: "admin"
+      # APP_PASSWORD: "change-me"
+    restart: unless-stopped
+    # Optional hard limits; the UI's meters then report against these instead of the host totals.
+    # cpus: "8"
+    # mem_limit: 14g

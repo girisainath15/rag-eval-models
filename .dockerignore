@@ -1,0 +1,23 @@
+# Never ship secrets or local environments
+token.txt
+.env
+*.token
+.git
+.venv
+venv
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+
+# Training-only material (not needed to serve)
+*-evals/data
+*-evals/runs
+*-evals/export/**/model.onnx
+*-evals/export/**/unseen_predictions.jsonl
+**/*.pt
+**/*.safetensors
+
+# Build files themselves
+Dockerfile
+docker-compose.yml
+.dockerignore

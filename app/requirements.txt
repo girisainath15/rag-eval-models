@@ -1,0 +1,6 @@
+# Web UI + API (app/). Includes the inference requirements from the repo root.
+-r ../requirements.txt
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9   # file uploads
+psutil>=5.9               # CPU / memory meters

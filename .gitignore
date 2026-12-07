@@ -20,3 +20,7 @@ __pycache__/
 # Exports: keep only the int8 ONNX model, tokenizer, config and unseen-data report
 *-evals/export/**/model.onnx
 *-evals/export/**/unseen_predictions.jsonl
+
+
+# Partial downloads
+samples/*.part

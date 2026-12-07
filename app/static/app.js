@@ -1,0 +1,750 @@
+(() => {
+  "use strict";
+
+  // ------------------------------------------------------------------ helpers
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (x, d = 3) => (x == null || Number.isNaN(+x) ? "–" : Number(x).toFixed(d));
+  const pct = (x, d = 1) => (x == null ? "–" : (100 * x).toFixed(d) + "%");
+  const int = (x) => (x == null ? "–" : Number(x).toLocaleString());
+  const dur = (s) => (s == null ? "–" : s < 60 ? `${s.toFixed(s < 10 ? 2 : 1)} s` : `${Math.floor(s / 60)} m ${Math.round(s % 60)} s`);
+  const mb = (x) => (x == null ? "–" : x >= 1024 ? `${(x / 1024).toFixed(1)} GB` : `${Math.round(x)} MB`);
+  const kch = (x) => (x >= 1000 ? `${(x / 1000).toFixed(x >= 10000 ? 0 : 1)}K ch` : `${x} ch`);
+  const ago = (t) => (t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "–");
+  const M = ["answer_relevance", "context_relevance", "faithfulness", "hallucination"];
+  const TALLY = { answer_relevance: "Irrelevant answers", context_relevance: "Irrelevant contexts",
+    faithfulness: "Unfaithful", hallucination: "Hallucinated" };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("rag-eval:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("rag-eval:" + k, JSON.stringify(v)); } catch { /* private mode */ } },
+  };
+  let INFO = null;
+
+  async function api(path, opts = {}) {
+    const o = { ...opts };
+    if (o.json !== undefined) {
+      o.method = o.method || "POST";
+      o.headers = { "Content-Type": "application/json" };
+      o.body = JSON.stringify(o.json);
+      delete o.json;
+    }
+    const r = await fetch(path, o);
+    const text = await r.text();
+    let data;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!r.ok) {
+      const d = data && data.detail;
+      throw new Error(d ? (typeof d === "string" ? d : JSON.stringify(d)) : `${r.status} ${r.statusText}`);
+    }
+    return data;
+  }
+
+  let toastTimer;
+  function toast(msg, err = false) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.className = "show" + (err ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (t.className = ""), err ? 6000 : 3000);
+  }
+
+  const mlabel = (m) => INFO.metrics[m].label;
+  const verdict = (m, r) => (r == null
+    ? `<span class="verdict na">n/a</span>`
+    : `<span class="verdict ${r.pass ? "good" : "bad"}">${r.pass ? "✓" : "✗"} ${esc(r.pass ? INFO.metrics[m].good : INFO.metrics[m].bad)}</span>`);
+  const pill = (v) => (v ? `<span class="pill ${v.pass ? "good" : "bad"}">${fmt(v.score)}</span>` : `<span class="pill na">–</span>`);
+  const labelTag = (l) => (l == null ? `<span class="muted">–</span>` : l === 1
+    ? `<span class="verdict good">grounded</span>` : `<span class="verdict bad">hallucinated</span>`);
+  const meter = (score, thr, good) =>
+    `<div class="meter"><div class="fill ${good ? "good" : "bad"}" style="width:${Math.max(1, Math.min(100, score * 100))}%"></div>` +
+    `<div class="thr" style="left:calc(${thr * 100}% - 1px)" title="threshold ${fmt(thr)}"></div></div>`;
+
+  function highlight(text, spans, cls = "") {
+    if (!spans || !spans.length) return esc(text);
+    let out = "", pos = 0;
+    [...spans].sort((a, b) => a.start - b.start).forEach((s) => {
+      if (s.start < pos) return;
+      out += esc(text.slice(pos, s.start)) +
+        `<mark class="${cls}" title="${s.score != null ? "score " + fmt(s.score) : "annotated"}">${esc(text.slice(s.start, s.end))}</mark>`;
+      pos = s.end;
+    });
+    return out + esc(text.slice(pos));
+  }
+
+  function chips(container, selected, onChange) {
+    container.innerHTML = M.map((m) =>
+      `<label class="chip ${selected.includes(m) ? "on" : ""}" title="${esc(INFO.metrics[m].help)}">` +
+      `<input type="checkbox" value="${m}" ${selected.includes(m) ? "checked" : ""}>${esc(mlabel(m))}</label>`).join("");
+    container.onchange = (e) => {
+      e.target.closest(".chip").classList.toggle("on", e.target.checked);
+      if (onChange) onChange(picked(container));
+    };
+  }
+  const picked = (container) => $$("input:checked", container).map((i) => i.value);
+
+  // Metric result cards, shared by the Evaluate tab and the row detail dialog.
+  function cards(results, metrics, item, ms = {}, missing = {}) {
+    return `<div class="cards">${metrics.map((m) => {
+      const meta = INFO.metrics[m], r = results[m];
+      let body;
+      if (!r) {
+        const need = (missing[m] || meta.needs).join(" + ");
+        body = `<div class="missing">Not scored: needs ${esc(need)}.</div>`;
+      } else {
+        body = `<div class="score-line"><div class="big">${fmt(r.score)}</div>${verdict(m, r)}` +
+          `${meter(r.score, meta.threshold, r.pass)}<span class="thr-label">thr ${fmt(meta.threshold, 2)}</span></div>`;
+        if (m === "context_relevance" && r.chunks) {
+          body += `<div class="sub">${r.chunks.map((s, i) =>
+            `<div class="subrow ${i === r.best_chunk ? "best" : ""}"><span class="lbl">Chunk ${i + 1}</span>` +
+            `${meter(s, meta.threshold, s >= meta.threshold)}<span class="val">${fmt(s)}</span></div>`).join("")}</div>` +
+            `<div class="note">Best chunk ${r.best_chunk + 1} · mean ${fmt(r.mean)} · ${pct(r.relevant_fraction, 0)} of chunks relevant</div>`;
+        }
+        if (m === "faithfulness") {
+          if (r.sentences) {
+            body += `<div class="sub">${r.sentences.map((s) =>
+              `<div class="sent ${s.supported ? "" : "bad"}"><span class="s">${fmt(s.score)}</span>${esc(s.text)}</div>`).join("")}</div>`;
+          }
+          body += `<div class="note">Score: ${r.mode === "whole" ? "whole answer in one pass" : `weakest sentence, each checked against ${r.windows} context windows`}` +
+            `${r.sentences && r.mode === "whole" ? " · per-sentence breakdown shown for reference" : ""}</div>`;
+        }
+        if (m === "hallucination" && item) {
+          body += `<div class="answer-hl">${highlight(item.answer, r.spans)}</div>` +
+            `<div class="note">${r.spans.length ? `${r.spans.length} unsupported span${r.spans.length > 1 ? "s" : ""} highlighted` : "No unsupported spans found."}${r.windows > 1 ? ` · ${r.windows} context windows` : ""}</div>`;
+        }
+      }
+      return `<div class="card"><div class="card-top"><h3>${esc(meta.label)}</h3><span class="help">${esc(meta.help)}</span>` +
+        `${ms[m] != null ? `<span class="ms">${fmt(ms[m], 1)} ms</span>` : ""}</div>${body}</div>`;
+    }).join("")}</div>`;
+  }
+
+  // ------------------------------------------------------------------ tabs
+  function showTab(name) {
+    if (!["evaluate", "batch", "results"].includes(name)) name = "evaluate";
+    $$(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + name));
+    $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === name));
+    if (!INFO) return;
+    if (name === "batch") Batch.history();
+    if (name === "results") Results.jobs();
+  }
+  window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+  // ------------------------------------------------------------------ Evaluate tab
+  const EXAMPLES = [
+    { name: "Wrong year (hallucination)", query: "When was Acme founded?",
+      chunks: ["Acme was founded in 1998 in Austin by Jane Ortiz.", "Acme makes industrial sensors."],
+      answer: "Acme was founded in 2004 by Jane Ortiz." },
+    { name: "Grounded answer", query: "When was Acme founded?",
+      chunks: ["Acme was founded in 1998 in Austin by Jane Ortiz.", "Acme makes industrial sensors."],
+      answer: "Acme was founded in 1998, in Austin, by Jane Ortiz." },
+    { name: "One claim not supported", query: "How long is the warranty and what does it cover?",
+      chunks: ["The warranty covers manufacturing defects for 24 months from the date of purchase. Water damage and accidental drops are not covered.",
+        "Repairs under warranty are free of charge at any authorised service centre."],
+      answer: "The warranty lasts 24 months and covers manufacturing defects. Repairs are free at authorised centres, and a replacement phone is provided within 48 hours." },
+    { name: "Off-topic answer", query: "How do I reset my password?",
+      chunks: ["To reset your password, click 'Forgot password' on the sign-in page. We will email you a link that is valid for 30 minutes.",
+        "The premium plan costs $12 per month and includes priority support."],
+      answer: "The premium plan costs $12 per month and includes priority support." },
+    { name: "Retrieval missed the answer", query: "At what temperature does water boil on the summit of Mount Everest?",
+      chunks: ["Mount Everest is Earth's highest mountain above sea level, on the border between Nepal and China.",
+        "The first confirmed ascent of Everest was in 1953 by Edmund Hillary and Tenzing Norgay."],
+      answer: "Water boils at about 70 °C on the summit of Mount Everest because the air pressure is so low." },
+  ];
+
+  const Evaluate = {
+    init() {
+      $("#example").innerHTML = `<option value="">Choose…</option>` + EXAMPLES.map((e, i) => `<option value="${i}">${esc(e.name)}</option>`).join("");
+      $("#example").onchange = (e) => { if (e.target.value !== "") this.fill(EXAMPLES[+e.target.value]); };
+      $("#add-chunk").onclick = () => { this.addChunk(""); $$("#chunks textarea").pop().focus(); };
+      chips($("#eval-metrics"), store.get("eval-metrics", M), (v) => store.set("eval-metrics", v));
+      $("#explain").checked = store.get("explain", false);
+      $("#explain").onchange = (e) => store.set("explain", e.target.checked);
+      const saved = store.get("eval-form", null);
+      this.fill(saved || EXAMPLES[0]);
+      $("#eval-form").onsubmit = (e) => { e.preventDefault(); this.run(); };
+      $("#eval-form").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.run(); } };
+    },
+    addChunk(text) {
+      const wrap = document.createElement("div");
+      wrap.className = "chunk";
+      wrap.innerHTML = `<span class="idx"></span><textarea rows="2" placeholder="Retrieved chunk"></textarea>` +
+        `<button type="button" class="btn ghost small rm" title="Remove chunk">✕</button>`;
+      $("textarea", wrap).value = text;
+      $(".rm", wrap).onclick = () => { wrap.remove(); if (!$$("#chunks .chunk").length) this.addChunk(""); this.renumber(); };
+      $("#chunks").appendChild(wrap);
+      this.renumber();
+    },
+    renumber() { $$("#chunks .idx").forEach((el, i) => (el.textContent = i + 1)); },
+    fill(ex) {
+      $("#query").value = ex.query || "";
+      $("#answer").value = ex.answer || "";
+      $("#chunks").innerHTML = "";
+      (ex.chunks && ex.chunks.length ? ex.chunks : [""]).forEach((c) => this.addChunk(c));
+    },
+    item() {
+      return { query: $("#query").value, chunks: $$("#chunks textarea").map((t) => t.value).filter((v) => v.trim()), answer: $("#answer").value };
+    },
+    async run() {
+      const metrics = picked($("#eval-metrics"));
+      if (!metrics.length) return toast("Pick at least one metric.", true);
+      const item = this.item();
+      store.set("eval-form", item);
+      const btn = $("#eval-btn");
+      btn.disabled = true; btn.textContent = "Evaluating…";
+      try {
+        const r = await api("/api/evaluate", { json: { ...item, metrics, explain: $("#explain").checked } });
+        $("#eval-results").className = "";
+        $("#eval-results").innerHTML = cards(r.results, metrics, item, r.ms, r.missing);
+        $("#eval-time").textContent = `${fmt(r.total_ms, 0)} ms total`;
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        btn.disabled = false; btn.textContent = "Evaluate";
+      }
+    },
+  };
+
+  // ------------------------------------------------------------------ Batch tab
+  const Batch = {
+    dataset: null, jobId: null, timer: null, hbTimer: null, es: null, feed: null,
+    init() {
+      $$("#src-switch button").forEach((b) => (b.onclick = () => this.source(b.dataset.src)));
+      chips($("#batch-metrics"), store.get("batch-metrics", M), (v) => store.set("batch-metrics", v));
+      $("#batch-size").value = String(store.get("batch-size", 32));
+      $("#batch-size").onchange = (e) => store.set("batch-size", +e.target.value);
+      $("#run-btn").onclick = () => this.run();
+      const drop = $("#drop"), file = $("#file");
+      file.onchange = () => file.files[0] && this.upload(file.files[0]);
+      ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+      ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+      drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && this.upload(e.dataTransfer.files[0]));
+      this.halubench();
+      this.resume();
+    },
+    source(src) {
+      $$("#src-switch button").forEach((b) => b.classList.toggle("on", b.dataset.src === src));
+      $("#src-sample").hidden = src !== "sample";
+      $("#src-upload").hidden = src !== "upload";
+    },
+
+    // ---- HaluBench sample
+    async halubench() {
+      let st;
+      try { st = await api("/api/samples/halubench"); } catch (e) { $("#hb-desc").textContent = e.message; return; }
+      $("#hb-desc").innerHTML = `<b>${esc(st.title)}</b> · ${esc(st.description)} <a href="${esc(st.url)}" target="_blank" rel="noopener">Dataset card</a> (CC BY-NC 2.0).`;
+      const body = $("#hb-body");
+      if (st.status === "ready") {
+        clearInterval(this.hbTimer); this.hbTimer = null;
+        if (body.dataset.ready) return;
+        body.dataset.ready = "1";
+        const srcs = Object.entries(st.sources);
+        body.innerHTML =
+          `<div class="field"><span>Sources <small class="muted">${int(st.total)} rows in the repo copy · click to include / exclude</small></span>` +
+          `<div class="chips" id="hb-sources">${srcs.map(([k, v]) =>
+            `<label class="chip on" title="median context ${int(v.median_context_chars)} characters (~${int(Math.round(v.median_context_chars / 4))} tokens)"><input type="checkbox" value="${esc(k)}" checked>${esc(k)} <span class="count">${int(v.rows)} · ~${kch(v.median_context_chars)}</span></label>`).join("")}</div>` +
+          `<small class="muted">~ = median context length. Long contexts dominate run time and memory: covidQA (~16K characters, up to the 8K-token window) is about 10× slower per row than the rest.</small></div>` +
+          `<div class="hb-grid">` +
+          `<label class="field"><span>Rows</span><input type="number" id="hb-n" min="1" max="${st.total}" value="${store.get("hb-n", 1000)}"></label>` +
+          `<label class="field"><span>Sampling</span><select id="hb-bal"><option value="1">Balanced across sources</option><option value="0">Random</option></select></label>` +
+          `<label class="field"><span>Seed</span><input type="number" id="hb-seed" value="13"></label>` +
+          `<div class="field"><button class="btn primary" id="hb-load">Load sample</button></div></div>`;
+        $("#hb-sources").onchange = (e) => e.target.closest(".chip").classList.toggle("on", e.target.checked);
+        $("#hb-load").onclick = () => this.loadSample();
+      } else if (st.status === "downloading") {
+        const p = st.total ? st.done / st.total : 0;
+        body.innerHTML = `<div class="progress"><div style="width:${p * 100}%"></div></div><p class="muted small">Downloading HaluBench… ${pct(p, 0)}</p>`;
+        if (!this.hbTimer) this.hbTimer = setInterval(() => this.halubench(), 1000);
+      } else {
+        clearInterval(this.hbTimer); this.hbTimer = null;
+        body.innerHTML = (st.status === "error" ? `<p class="warn">Download failed: ${esc(st.error)}</p>` : "") +
+          `<p class="muted small">samples/halubench.jsonl is missing from this copy of the repo. Download it once (7.5 MB) and it is saved there.</p>` +
+          `<button class="btn primary" id="hb-dl">Download HaluBench</button>`;
+        $("#hb-dl").onclick = async () => { await api("/api/samples/halubench/download", { method: "POST" }); this.halubench(); };
+      }
+    },
+    async loadSample() {
+      const n = Math.max(1, +$("#hb-n").value || 1000);
+      store.set("hb-n", n);
+      const sources = picked($("#hb-sources"));
+      if (!sources.length) return toast("Pick at least one source.", true);
+      const all = $$("#hb-sources input").length === sources.length;
+      try {
+        const ds = await api("/api/samples/halubench/load", {
+          json: { n, sources: all ? [] : sources, seed: +$("#hb-seed").value || 0, balanced: $("#hb-bal").value === "1" },
+        });
+        this.showDataset(ds);
+      } catch (e) { toast(e.message, true); }
+    },
+
+    // ---- upload
+    async upload(file) {
+      const card = $("#dataset-card");
+      card.innerHTML = `<div class="ds-card muted">Reading ${esc(file.name)} (${(file.size / 1048576).toFixed(1)} MB)…</div>`;
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        this.showDataset(await api("/api/datasets/upload", { method: "POST", body: fd }));
+      } catch (e) {
+        card.innerHTML = `<div class="ds-card"><p class="warn">${esc(e.message)}</p></div>`;
+      } finally {
+        $("#file").value = "";
+      }
+    },
+
+    showDataset(ds) {
+      this.dataset = ds;
+      const s = ds.stats;
+      const cols = Object.entries(ds.columns).map(([k, v]) => `${k} ← <code>${esc(v)}</code>`).join(" · ");
+      const srcs = Object.entries(s.sources);
+      $("#dataset-card").innerHTML = `<div class="ds-card">
+        <div class="ds-head"><strong>${esc(ds.name)}</strong><span class="muted small">loaded · ${int(s.rows)} rows</span></div>
+        ${ds.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("")}
+        <div class="kv">
+          <span>Columns: ${cols}</span>
+        </div>
+        <div class="kv">
+          <span>Avg query <b>${int(s.avg_chars.query)}</b> chars</span>
+          <span>Avg context <b>${int(s.avg_chars.context)}</b> chars in <b>${s.avg_chunks}</b> chunk(s)</span>
+          <span>Avg answer <b>${int(s.avg_chars.answer)}</b> chars</span>
+          <span>Labelled <b>${int(s.labelled)}</b></span>
+          ${srcs.length ? `<span>Sources ${srcs.map(([k, v]) => `<span class="tag">${esc(k)} ${int(v)}</span>`).join(" ")}</span>` : ""}
+        </div>
+        ${previewTable(ds.preview)}
+        <p class="muted small">Showing the first ${ds.preview.length} rows.</p></div>`;
+      $("#run-panel").hidden = false;
+      $("#row-limit").placeholder = `all (${int(s.rows)})`;
+      $("#row-limit").max = s.rows;
+      $("#run-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    },
+
+    // ---- run + live progress
+    async run() {
+      if (!this.dataset) return toast("Load data first.", true);
+      const metrics = picked($("#batch-metrics"));
+      if (!metrics.length) return toast("Pick at least one metric.", true);
+      const limit = +$("#row-limit").value || null;
+      try {
+        const job = await api("/api/jobs", {
+          json: { dataset_id: this.dataset.id, metrics, batch_size: +$("#batch-size").value, limit },
+        });
+        this.watch(job.id);
+        this.history();
+      } catch (e) { toast(e.message, true); }
+    },
+    async resume() {
+      try {
+        const jobs = await api("/api/jobs");
+        const active = jobs.find((j) => j.status === "running" || j.status === "queued");
+        if (active) this.watch(active.id);
+      } catch { /* ignore */ }
+    },
+    // Live run: Server-Sent Events push every finished record, progress and CPU / memory samples.
+    async watch(id) {
+      this.jobId = id;
+      if (this.es) { this.es.close(); this.es = null; }
+      clearInterval(this.timer);
+      let j;
+      try { j = await api(`/api/jobs/${id}`); } catch (e) { return toast(e.message, true); }
+      this.feedInit(j);
+      this.live(j);
+      Sys.streaming = true;
+      if (!window.EventSource) return this.pollWatch(id);
+      const es = new EventSource(`/api/jobs/${id}/stream`);
+      this.es = es;
+      es.addEventListener("rows", (e) => this.feedAppend(JSON.parse(e.data)));
+      es.addEventListener("progress", (e) => this.live(JSON.parse(e.data)));
+      es.addEventListener("system", (e) => Sys.push(JSON.parse(e.data)));
+      es.addEventListener("end", (e) => { es.close(); this.es = null; this.finish(JSON.parse(e.data)); });
+      // On a dropped connection the browser reconnects by itself and resumes after the last row it got.
+    },
+    pollWatch(id) {   // fallback for browsers without EventSource
+      let shown = 0;
+      const tick = async () => {
+        let j;
+        try { j = await api(`/api/jobs/${id}`); } catch (e) { clearInterval(this.timer); return toast(e.message, true); }
+        if (j.done > shown) {
+          const d = await api(`/api/jobs/${id}/rows?offset=${shown}&limit=${j.done - shown}`);
+          this.feedAppend(d.rows);
+          shown += d.rows.length;
+        }
+        this.live(j);
+        if (!["running", "queued"].includes(j.status) && shown >= j.done) { clearInterval(this.timer); this.finish(j); }
+      };
+      tick();
+      this.timer = setInterval(tick, 1000);
+    },
+    finish(j) {
+      Sys.streaming = false;
+      this.live(j);
+      this.history();
+      if (j.status === "done") toast(`Done: ${int(j.done)} rows in ${dur(j.elapsed)} · ${fmt(j.speed.rows_per_sec, 1)} rows/s`);
+      if (j.status === "error") toast(j.error || "Run failed", true);
+    },
+
+    feedInit(j) {
+      this.feed = { job: j, order: [], fails: Object.fromEntries(j.metrics.map((m) => [m, 0])), agree: {}, seen: 0 };
+      $("#live").hidden = false;
+      $("#feed-head").innerHTML = `<tr><th class="n">#</th><th>Query</th><th>Answer</th>` +
+        j.metrics.map((m) => `<th class="n">${esc(mlabel(m))}</th>`).join("") +
+        (j.has_labels ? `<th>Label</th>` : "") + (j.has_sources ? `<th>Source</th>` : "") + `</tr>`;
+      $("#feed-body").innerHTML = "";
+      $("#tally").innerHTML = "";
+      $("#feed-count").textContent = "";
+      $("#feed-body").onclick = (e) => {
+        const tr = e.target.closest("tr[data-i]");
+        if (tr) Detail.show(this.feed.job, this.feed.order, +tr.dataset.i);
+      };
+    },
+    feedAppend(rows) {
+      const f = this.feed;
+      if (!f || !rows.length) return;
+      const j = f.job;
+      const box = $("#feed");
+      rows.forEach((r) => {
+        f.order.push(r.index);
+        f.seen++;
+        j.metrics.forEach((m) => {
+          const v = r.scores && r.scores[m];
+          if (!v) return;
+          if (!v.pass) f.fails[m]++;
+          if (r.label != null && (m === "faithfulness" || m === "hallucination")) {
+            const a = f.agree[m] || (f.agree[m] = [0, 0]);
+            a[0] += (v.pass ? 1 : 0) === r.label ? 1 : 0;
+            a[1]++;
+          }
+        });
+      });
+      $("#feed-body").insertAdjacentHTML("beforeend", rows.map((r) => `<tr class="clickable" data-i="${r.index}">
+        <td class="n">${r.index + 1}</td>
+        <td class="text"><div class="clip">${esc(r.query) || `<span class="muted">–</span>`}</div></td>
+        <td class="text"><div class="clip">${esc(r.answer)}</div></td>
+        ${j.metrics.map((m) => `<td class="n">${r.scores ? pill(r.scores[m]) : `<span class="pill na">…</span>`}</td>`).join("")}
+        ${j.has_labels ? `<td>${labelTag(r.label)}</td>` : ""}${j.has_sources ? `<td>${r.source ? `<span class="tag">${esc(r.source)}</span>` : ""}</td>` : ""}
+      </tr>`).join(""));
+      if ($("#follow").checked) box.scrollTop = box.scrollHeight;
+      $("#feed-count").textContent = `· ${int(f.seen)} of ${int(j.rows)} records`;
+      $("#tally").innerHTML = j.metrics.map((m) =>
+        `<span class="verdict ${f.fails[m] ? "bad" : "good"}">${TALLY[m]} ${int(f.fails[m])}</span>`).join("") +
+        Object.entries(f.agree).map(([m, [ok, n]]) =>
+          `<span class="verdict na">${esc(mlabel(m))} agrees with label ${pct(ok / n, 0)}</span>`).join("");
+    },
+
+    live(j) {
+      const el = $("#live-top");
+      $("#live").hidden = false;
+      const sp = j.speed, running = j.status === "running" || j.status === "queued";
+      const p = j.rows ? j.done / j.rows : 0;
+      const label = { queued: "Queued", running: "Running", done: "Finished", cancelled: "Cancelled", error: "Failed" }[j.status];
+      const maxShare = Math.max(...j.metrics.map((m) => sp.per_metric[m].seconds || 0), 1e-9);
+      const res = j.resources;
+      el.innerHTML = `
+        <div class="live-head"><h2>${label} · ${esc(j.name)}</h2>
+          <div class="btn-row">${running ? `<button class="btn danger small" id="cancel-btn">Cancel</button>` :
+            `<a class="btn primary small" href="#results" id="view-btn">View results →</a>`}</div></div>
+        ${j.error ? `<p class="warn">${esc(j.error)}</p>` : ""}
+        <div class="progress"><div style="width:${p * 100}%"></div></div>
+        <div class="stats">
+          <div class="stat"><div class="k">Rows</div><div class="v">${int(j.done)}<small>/ ${int(j.rows)}</small></div><div class="d">${pct(p, 0)} done</div></div>
+          <div class="stat accent"><div class="k">Throughput</div><div class="v">${fmt(sp.rows_per_sec, 1)}<small>rows/s</small></div><div class="d">${j.metrics.length} metric${j.metrics.length > 1 ? "s" : ""} per row</div></div>
+          <div class="stat"><div class="k">Time per row</div><div class="v">${fmt(sp.ms_per_row, 1)}<small>ms</small></div><div class="d">all metrics, amortised</div></div>
+          <div class="stat"><div class="k">${running ? "Elapsed · ETA" : "Total time"}</div><div class="v">${dur(j.elapsed)}</div><div class="d">${running ? `ETA ${dur(sp.eta_seconds)}` : `${sp.batches} batches of ≤${j.batch_size}`}</div></div>
+          <div class="stat"><div class="k">${j.batch_size === 1 ? "Latency per row" : "Latency per batch"}</div><div class="v">${fmt(sp.batch_ms_p50, 0)}<small>ms p50</small></div><div class="d">p95 ${fmt(sp.batch_ms_p95, 0)} ms</div></div>
+          <div class="stat"><div class="k">CPU during run</div><div class="v">${res ? fmt(res.cpu_avg, 0) : "–"}<small>% avg</small></div><div class="d">${res ? `peak ${fmt(res.cpu_peak, 0)}% · ${fmt(res.cores_avg, 1)} cores busy` : "sampling…"}</div></div>
+          <div class="stat"><div class="k">Peak memory</div><div class="v">${res ? mb(res.rss_peak_mb) : "–"}</div><div class="d">server process (models + data)</div></div>
+        </div>
+        <h3>Model time per metric</h3>
+        <div class="bars">${j.metrics.map((m) => {
+          const v = sp.per_metric[m];
+          return `<div class="barrow"><span>${esc(mlabel(m))}</span><div class="track"><div style="width:${100 * (v.seconds || 0) / maxShare}%"></div></div>` +
+            `<span class="val">${dur(v.seconds)} · ${fmt(v.rows_per_sec, 1)} rows/s · ${pct(v.share, 0)}</span></div>`;
+        }).join("")}</div>
+        <p class="note">Input: avg query ${int(j.input.query)} · context ${int(j.input.context)} (${j.input.chunks} chunks) · answer ${int(j.input.answer)} chars ·
+          ${esc(INFO.precision)} on ${INFO.cpu_count} CPUs, threads: ${esc(String(INFO.threads))} · batch size ${j.batch_size}. Speed depends mostly on context length.
+          Records arrive in groups of the batch size; use batch size 1 to see them one by one (slower).</p>`;
+      const c = $("#cancel-btn");
+      if (c) c.onclick = () => api(`/api/jobs/${j.id}/cancel`, { method: "POST" }).catch((e) => toast(e.message, true));
+      const v = $("#view-btn");
+      if (v) v.onclick = () => { Results.jobId = j.id; };
+    },
+    async history() {
+      let jobs;
+      try { jobs = await api("/api/jobs"); } catch { return; }
+      const el = $("#history");
+      if (!jobs.length) { el.className = "empty"; el.textContent = "No runs yet."; return; }
+      el.className = "";
+      el.innerHTML = `<div class="table-wrap"><table class="grid"><thead><tr>
+        <th>Run</th><th>Status</th><th class="n">Rows</th><th>Metrics</th><th class="n">Batch</th><th class="n">Total time</th>
+        <th class="n">Rows/s</th><th class="n">ms/row</th><th class="n">CPU avg</th><th class="n">Peak mem</th><th class="n">Avg context</th><th class="n">Started</th></tr></thead><tbody>
+        ${jobs.map((j) => `<tr class="clickable" data-id="${j.id}">
+          <td>${esc(j.name)}</td><td>${esc(j.status)}</td><td class="n">${int(j.done)} / ${int(j.rows)}</td>
+          <td>${j.metrics.map((m) => `<span class="tag">${esc(mlabel(m))}</span>`).join(" ")}</td>
+          <td class="n">${j.batch_size}</td><td class="n">${dur(j.elapsed)}</td>
+          <td class="n"><b>${fmt(j.speed.rows_per_sec, 1)}</b></td><td class="n">${fmt(j.speed.ms_per_row, 1)}</td>
+          <td class="n">${j.resources ? fmt(j.resources.cpu_avg, 0) + "%" : "–"}</td><td class="n">${j.resources ? mb(j.resources.rss_peak_mb) : "–"}</td>
+          <td class="n">${int(j.input.context)} ch</td><td class="n">${ago(j.started)}</td></tr>`).join("")}
+        </tbody></table></div>`;
+      $$("tr[data-id]", el).forEach((tr) => (tr.onclick = () => { Results.jobId = tr.dataset.id; location.hash = "results"; }));
+    },
+  };
+
+  // ------------------------------------------------------------------ CPU / memory meters
+  const Sys = {
+    hist: [], streaming: false, timer: null,
+    init() {
+      const s = INFO.system;
+      $("#sys-note").textContent = s.container_limits
+        ? `container limits: ${s.cpu_limit ? fmt(s.cpu_limit, 1) + " CPUs" : "no CPU limit"} · ${s.mem_limit_mb ? mb(s.mem_limit_mb) : "no memory limit"}`
+        : `${s.logical_cpus} CPUs · sampled every ${s.interval}s`;
+      this.poll();
+      this.timer = setInterval(() => { if (!this.streaming && !$("#tab-batch").hidden) this.poll(); }, 1500);
+    },
+    async poll() {
+      try {
+        const d = await api("/api/system?seconds=120");
+        this.hist = d.history;
+        if (d.latest) this.render(d.latest);
+      } catch { /* server busy or restarting */ }
+    },
+    push(s) {
+      this.hist.push({ t: s.t, cpu: s.cpu, mem_pct: s.mem_pct, rss_mb: s.rss_mb });
+      const cut = s.t - 120;
+      while (this.hist.length && this.hist[0].t < cut) this.hist.shift();
+      this.render(s);
+    },
+    level: (v) => (v >= 85 ? "high" : v >= 60 ? "mid" : ""),
+    render(s) {
+      $("#sys-cpu").innerHTML = `${fmt(s.cpu, 0)}%<small>${fmt(s.cores_busy, 1)} cores busy</small>`;
+      const cb = $("#sys-cpu-bar");
+      cb.style.width = `${Math.min(100, s.cpu)}%`;
+      cb.className = this.level(s.cpu);
+      $("#sys-cpu-d").textContent = `whole machine ${fmt(s.system_cpu, 0)}% · ${s.threads} threads in this server`;
+      const lim = INFO.system.mem_limit_mb;
+      $("#sys-mem-k").textContent = lim ? "Memory · container" : "Memory · machine";
+      $("#sys-mem").innerHTML = `${fmt(s.mem_pct, 0)}%<small>${mb(s.mem_used_mb)} of ${mb(s.mem_total_mb)}</small>`;
+      const mbar = $("#sys-mem-bar");
+      mbar.style.width = `${Math.min(100, s.mem_pct)}%`;
+      mbar.className = this.level(s.mem_pct);
+      $("#sys-mem-d").textContent = `this server (models + data): ${mb(s.rss_mb)}`;
+      const cores = s.per_core || [];
+      const box = $("#sys-cores");
+      if (box.children.length !== cores.length) box.innerHTML = cores.map(() => `<div class="core"><div></div></div>`).join("");
+      cores.forEach((v, i) => {
+        const bar = box.children[i].firstElementChild;
+        bar.style.height = `${v}%`;
+        box.children[i].title = `core ${i + 1}: ${v}%`;
+      });
+      $("#sys-cores-k").textContent = `· ${cores.length}`;
+      $("#sys-cores-d").textContent = cores.length ? `busiest ${Math.max(...cores)}% · idle cores ${cores.filter((v) => v < 10).length}` : "";
+      this.spark($("#sys-cpu-spark"), "cpu");
+      this.spark($("#sys-mem-spark"), "mem_pct");
+    },
+    spark(svg, key) {
+      const h = this.hist;
+      const W = 300, H = 44, span = 120;
+      const grid = `<line class="grid" x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}"/>`;
+      if (h.length < 2) { svg.innerHTML = grid; return; }
+      const t1 = h[h.length - 1].t, t0 = t1 - span;
+      const pts = h.map((p) => [((p.t - t0) / span) * W, H - (Math.min(100, p[key]) / 100) * (H - 2) - 1]);
+      const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+      svg.innerHTML = grid + `<polygon class="area" points="${pts[0][0].toFixed(1)},${H} ${line} ${pts[pts.length - 1][0].toFixed(1)},${H}"/>` +
+        `<polyline class="line" points="${line}"/>`;
+    },
+  };
+
+  function previewTable(rows) {
+    return `<div class="table-wrap"><table class="grid"><thead><tr><th class="n">#</th><th>Query</th><th>Context</th><th>Answer</th><th>Label</th><th>Source</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td class="n">${i + 1}</td>
+        <td class="text"><div class="clip">${esc(r.query) || `<span class="muted">–</span>`}</div></td>
+        <td class="text"><div class="clip">${esc(r.chunks.join(" ⏐ "))}</div></td>
+        <td class="text"><div class="clip">${esc(r.answer)}</div></td>
+        <td>${labelTag(r.label)}</td><td>${r.source ? `<span class="tag">${esc(r.source)}</span>` : ""}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
+  // ------------------------------------------------------------------ Results tab
+  const Results = {
+    jobId: null, job: null, page: 0, size: 50, sort: "index", order: "asc", q: "", flag: "", rows: [],
+    init() {
+      $("#job-select").onchange = (e) => this.open(e.target.value);
+      let t;
+      $("#res-q").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { this.q = e.target.value; this.page = 0; this.table(); }, 250); };
+      $("#res-flag").onchange = (e) => { this.flag = e.target.value; this.page = 0; this.table(); };
+    },
+    async jobs() {
+      let jobs;
+      try { jobs = await api("/api/jobs"); } catch (e) { return toast(e.message, true); }
+      const sel = $("#job-select");
+      if (!jobs.length) {
+        sel.innerHTML = `<option>No runs yet</option>`;
+        return;
+      }
+      sel.innerHTML = jobs.map((j) => `<option value="${j.id}">${esc(j.name)} · ${int(j.done)} rows · ${esc(j.status)} · ${ago(j.started)}</option>`).join("");
+      const id = jobs.some((j) => j.id === this.jobId) ? this.jobId : jobs[0].id;
+      sel.value = id;
+      this.open(id);
+    },
+    async open(id) {
+      this.jobId = id;
+      let j;
+      try { j = await api(`/api/jobs/${id}`); } catch (e) { return toast(e.message, true); }
+      this.job = j;
+      $("#dl-csv").href = `/api/jobs/${id}/download?format=csv`;
+      $("#dl-jsonl").href = `/api/jobs/${id}/download?format=jsonl`;
+      this.summary(j);
+      $("#res-table-panel").hidden = false;
+      $$('#res-flag option[value$="_vs_label"]').forEach((o) => (o.hidden = !j.has_labels));
+      $$("#res-flag option").forEach((o) => { if (M.includes(o.value)) o.hidden = !j.metrics.includes(o.value); });
+      this.page = 0;
+      this.table();
+      if (j.status === "running" || j.status === "queued") setTimeout(() => this.jobId === id && location.hash === "#results" && this.open(id), 2000);
+    },
+    summary(j) {
+      const s = j.summary, sp = j.speed;
+      const tiles = j.metrics.map((m) => {
+        const v = s.metrics[m] || {};
+        return `<div class="stat"><div class="k">${esc(mlabel(m))}</div><div class="v">${pct(v.pass_rate)}<small>${esc(INFO.metrics[m].good.toLowerCase())}</small></div>` +
+          `<div class="d">mean score ${fmt(v.mean)} · median ${fmt(v.median)} · n=${int(v.n)}</div></div>`;
+      }).join("");
+      let agree = "";
+      const lab = Object.entries(s.labels);
+      if (lab.length) {
+        agree = `<div class="section-title">Agreement with labels <span class="muted small">(label 1 = grounded / PASS, 0 = hallucinated / FAIL)</span></div><div class="agree">` +
+          lab.map(([m, v]) => `<div class="stat"><div class="k">${esc(mlabel(m))} vs label · n=${int(v.n)}</div>` +
+            `<div class="v">${pct(v.accuracy)}<small>accuracy</small></div>` +
+            `<div class="d">AUC ${fmt(v.auc)} · caught ${pct(v.caught)} of ${int(v.negatives)} bad answers · false alarms ${pct(v.false_alarms)} of ${int(v.positives)} good</div></div>`).join("") +
+          `</div>`;
+      }
+      let bySrc = "";
+      if (s.by_source.length > 1 || (s.by_source.length === 1 && s.by_source[0].source)) {
+        const hasLab = s.by_source.some((g) => g.grounded_rate != null);
+        bySrc = `<div class="section-title">By source</div><div class="table-wrap"><table class="grid"><thead><tr><th>Source</th><th class="n">Rows</th>
+          <th class="n">Avg context</th>${hasLab ? `<th class="n">Grounded (label)</th>` : ""}
+          ${j.metrics.map((m) => `<th class="n">${esc(mlabel(m))}</th>`).join("")}</tr></thead><tbody>
+          ${s.by_source.map((g) => `<tr><td><span class="tag">${esc(g.source)}</span></td><td class="n">${int(g.n)}</td><td class="n">${int(g.avg_context_chars)} ch</td>
+            ${hasLab ? `<td class="n">${pct(g.grounded_rate, 0)}</td>` : ""}
+            ${j.metrics.map((m) => { const e = g.metrics[m]; return `<td class="n">${e ? `${pct(e.pass_rate, 0)} ${esc(INFO.metrics[m].good.toLowerCase())}` +
+              (e.accuracy != null ? ` <span class="muted">· acc ${pct(e.accuracy, 0)}</span>` : "") : "–"}</td>`; }).join("")}</tr>`).join("")}
+          </tbody></table></div>`;
+      }
+      $("#res-summary").className = "";
+      $("#res-summary").innerHTML = `
+        <div class="kv"><span>Status <b>${esc(j.status)}</b></span><span>Rows <b>${int(j.done)} / ${int(j.rows)}</b></span>
+          <span>Total <b>${dur(j.elapsed)}</b></span><span>Throughput <b>${fmt(sp.rows_per_sec, 1)} rows/s</b></span>
+          <span><b>${fmt(sp.ms_per_row, 1)}</b> ms/row</span><span>Batch <b>${j.batch_size}</b></span>
+          ${j.resources ? `<span>CPU <b>${fmt(j.resources.cpu_avg, 0)}%</b> avg · peak ${fmt(j.resources.cpu_peak, 0)}%</span><span>Peak memory <b>${mb(j.resources.rss_peak_mb)}</b></span>` : ""}</div>
+        <div class="stats">${tiles}</div>${agree}${bySrc}`;
+    },
+    async table() {
+      if (!this.jobId) return;
+      const qs = new URLSearchParams({ offset: this.page * this.size, limit: this.size, q: this.q, flag: this.flag, sort: this.sort, order: this.order });
+      let d;
+      try { d = await api(`/api/jobs/${this.jobId}/rows?${qs}`); } catch (e) { return toast(e.message, true); }
+      this.rows = d.rows;
+      const j = this.job;
+      const arrow = (k) => (this.sort === k ? `<span class="arrow">${this.order === "asc" ? "▲" : "▼"}</span>` : "");
+      const th = (k, label, cls = "") => `<th class="sortable ${cls}" data-sort="${k}">${label}${arrow(k)}</th>`;
+      $("#res-table thead").innerHTML = `<tr>${th("index", "#", "n")}<th>Query</th><th>Context</th><th>Answer</th>` +
+        j.metrics.map((m) => th(m, esc(mlabel(m)), "n")).join("") +
+        (j.has_labels ? th("label", "Label") : "") + (j.has_sources ? th("source", "Source") : "") + `</tr>`;
+      $("#res-table tbody").innerHTML = d.rows.length ? d.rows.map((r) => `<tr class="clickable" data-i="${r.index}">
+          <td class="n">${r.index + 1}</td>
+          <td class="text"><div class="clip">${esc(r.query) || `<span class="muted">–</span>`}</div></td>
+          <td class="text"><div class="clip">${esc(r.context)}</div><span class="muted small">${r.n_chunks} chunk${r.n_chunks === 1 ? "" : "s"} · ${int(r.context_chars)} ch</span></td>
+          <td class="text"><div class="clip">${esc(r.answer)}</div></td>
+          ${j.metrics.map((m) => `<td class="n">${r.scores ? pill(r.scores[m]) : `<span class="pill na">…</span>`}</td>`).join("")}
+          ${j.has_labels ? `<td>${labelTag(r.label)}</td>` : ""}${j.has_sources ? `<td>${r.source ? `<span class="tag">${esc(r.source)}</span>` : ""}</td>` : ""}
+        </tr>`).join("") : `<tr><td colspan="20" class="empty">No rows match.</td></tr>`;
+      $$("#res-table th.sortable").forEach((h) => (h.onclick = () => {
+        const k = h.dataset.sort;
+        if (this.sort === k) this.order = this.order === "asc" ? "desc" : "asc";
+        else { this.sort = k; this.order = M.includes(k) ? "desc" : "asc"; }
+        this.page = 0; this.table();
+      }));
+      $$("#res-table tr[data-i]").forEach((tr) => (tr.onclick = () => Detail.show(this.job, this.rows.map((x) => x.index), +tr.dataset.i)));
+      const from = d.total ? d.offset + 1 : 0, to = d.offset + d.rows.length, pages = Math.max(1, Math.ceil(d.total / this.size));
+      $("#res-count").textContent = `${int(d.total)} row${d.total === 1 ? "" : "s"}`;
+      $("#pager").innerHTML = `<span>Rows ${int(from)}–${int(to)} of ${int(d.total)}</span><div class="btn-row">
+        <button class="btn ghost small" id="pg-prev" ${this.page === 0 ? "disabled" : ""}>← Prev</button>
+        <span class="small" style="align-self:center">Page ${this.page + 1} / ${pages}</span>
+        <button class="btn ghost small" id="pg-next" ${this.page + 1 >= pages ? "disabled" : ""}>Next →</button></div>`;
+      $("#pg-prev").onclick = () => { this.page--; this.table(); };
+      $("#pg-next").onclick = () => { this.page++; this.table(); };
+    },
+  };
+
+  // ------------------------------------------------------------------ row detail dialog
+  const Detail = {
+    index: null, row: null, job: null, order: [],
+    show(job, order, index) { this.job = job; this.order = order; this.open(index); },
+    init() {
+      const dlg = $("#detail");
+      $("#detail-close").onclick = () => dlg.close();
+      dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+      $("#detail-prev").onclick = () => this.step(-1);
+      $("#detail-next").onclick = () => this.step(1);
+      dlg.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") this.step(-1);
+        if (e.key === "ArrowRight") this.step(1);
+      });
+      $("#detail-copy").onclick = () => {
+        if (!this.row) return;
+        Evaluate.fill({ query: this.row.query, chunks: this.row.chunks, answer: this.row.answer });
+        dlg.close();
+        location.hash = "evaluate";
+        Evaluate.run();
+      };
+    },
+    step(d) {
+      const k = this.order.indexOf(this.index);
+      if (k >= 0 && this.order[k + d] != null) this.open(this.order[k + d]);
+    },
+    async open(index) {
+      const j = this.job;
+      let r;
+      try { r = await api(`/api/jobs/${j.id}/rows/${index}`); } catch (e) { return toast(e.message, true); }
+      this.index = index; this.row = r;
+      const res = r.results || {};
+      const cr = res.context_relevance;
+      $("#detail-title").innerHTML = `Row ${index + 1} <span class="muted small">· id ${esc(r.id)}${r.source ? ` · ${esc(r.source)}` : ""}</span> ${r.label != null ? labelTag(r.label) : ""}`;
+      $("#detail-body").innerHTML = `
+        ${r.results ? cards(res, j.metrics, r) : `<p class="muted">Not evaluated yet.</p>`}
+        <div class="block"><h3>Query</h3><div class="textbox">${esc(r.query) || `<span class="muted">–</span>`}</div></div>
+        <div class="block"><h3>Context · ${r.chunks.length} chunk${r.chunks.length === 1 ? "" : "s"} · ${int(r.context_chars)} chars</h3>
+          ${r.chunks.map((c, i) => `${r.chunks.length > 1 || cr ? `<div class="chunk-meta"><span>Chunk ${i + 1}${cr && i === cr.best_chunk ? " · best" : ""}</span>${cr ? `<span>context relevance ${fmt(cr.chunks[i])}</span>` : ""}</div>` : ""}
+            <div class="textbox chunkbox ${cr && i === cr.best_chunk ? "best" : ""}">${esc(c)}</div>`).join("")}</div>
+        <div class="block"><h3>Answer</h3><div class="textbox">${highlight(r.answer, res.hallucination ? res.hallucination.spans : [])}</div>
+          ${res.hallucination ? `<div class="legend"><span><mark>highlighted</mark> = flagged as unsupported by the hallucination model</span></div>` : ""}</div>`;
+      const order = this.order, k = order.indexOf(index);
+      $("#detail-prev").disabled = k <= 0;
+      $("#detail-next").disabled = k < 0 || k >= order.length - 1;
+      const dlg = $("#detail");
+      if (!dlg.open) dlg.showModal();
+      $("#detail-body").scrollTop = 0;
+    },
+  };
+
+  // ------------------------------------------------------------------ boot
+  async function boot() {
+    const status = $("#status");
+    try {
+      INFO = await api("/api/info");
+    } catch (e) {
+      status.className = "status err";
+      status.lastElementChild.textContent = "Server not ready, retrying…";
+      return setTimeout(boot, 2000);
+    }
+    status.className = "status ok";
+    status.lastElementChild.textContent =
+      `4 models ready · ${INFO.precision} · ${INFO.cpu_count} CPUs · threads ${INFO.threads} · ORT ${INFO.onnxruntime}`;
+    status.title = M.map((m) => `${INFO.metrics[m].label}: threshold ${fmt(INFO.metrics[m].threshold)}, window ${INFO.metrics[m].max_len} tokens, base ${INFO.metrics[m].base}`).join("\n") +
+      `\nMAX_LEN ${INFO.max_len} · MAX_BATCH_TOKENS ${INFO.max_batch_tokens}`;
+    Evaluate.init();
+    Batch.init();
+    Sys.init();
+    Results.init();
+    Detail.init();
+    showTab(location.hash.slice(1));
+  }
+  showTab(location.hash.slice(1));
+  boot();
+})();

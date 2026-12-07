@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG Eval</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b5bdb'/%3E%3Cpath d='M9 17l5 5 9-12' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">✓</span> RAG Eval</div>
+  <nav class="tabs" role="tablist">
+    <a href="#evaluate" data-tab="evaluate" role="tab">Evaluate</a>
+    <a href="#batch" data-tab="batch" role="tab">Batch &amp; speed</a>
+    <a href="#results" data-tab="results" role="tab">Results</a>
+  </nav>
+  <div class="status" id="status"><span class="dot"></span><span>Loading models…</span></div>
+</header>
+
+<main>
+  <!-- ============================================================ EVALUATE -->
+  <section id="tab-evaluate" class="tab" hidden>
+    <div class="split">
+      <form class="panel" id="eval-form" autocomplete="off">
+        <div class="panel-head">
+          <h2>Input</h2>
+          <label class="inline">Example
+            <select id="example"><option value="">Choose…</option></select>
+          </label>
+        </div>
+        <label class="field"><span>Query</span>
+          <textarea id="query" rows="2" placeholder="The user's question"></textarea>
+        </label>
+        <div class="field">
+          <span>Context <small class="muted">each box is one retrieved chunk</small></span>
+          <div id="chunks"></div>
+          <button type="button" class="btn ghost small" id="add-chunk">+ Add chunk</button>
+        </div>
+        <label class="field"><span>Answer</span>
+          <textarea id="answer" rows="4" placeholder="The generated answer to evaluate"></textarea>
+        </label>
+        <div class="field">
+          <span>Metrics</span>
+          <div class="chips" id="eval-metrics"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="explain"> Per-sentence faithfulness breakdown</label>
+        <div class="actions">
+          <button class="btn primary" type="submit" id="eval-btn">Evaluate</button>
+          <span class="muted small">Ctrl/⌘ + Enter</span>
+        </div>
+      </form>
+
+      <div class="panel" id="eval-out">
+        <div class="panel-head"><h2>Results</h2><span class="muted small" id="eval-time"></span></div>
+        <div id="eval-results" class="empty">Fill in the form, or pick an example, and press <b>Evaluate</b>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ BATCH -->
+  <section id="tab-batch" class="tab" hidden>
+    <div class="panel">
+      <div class="panel-head"><h2><span class="step">1</span> Data</h2></div>
+      <div class="segmented" id="src-switch">
+        <button type="button" data-src="sample" class="on">HaluBench sample</button>
+        <button type="button" data-src="upload">Upload a file</button>
+      </div>
+
+      <div id="src-sample" class="src">
+        <p class="muted" id="hb-desc">Loading…</p>
+        <div id="hb-body"></div>
+      </div>
+
+      <div id="src-upload" class="src" hidden>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".csv,.tsv,.jsonl,.ndjson,.json,.txt">
+          <strong>Drop a file here or click to choose</strong>
+          <span class="muted">CSV, TSV, JSONL or JSON · columns <code>query</code>, <code>context</code>, <code>answer</code>
+            (aliases like <code>question</code>, <code>passage</code>, <code>response</code> work) · optional
+            <code>label</code> (1 = grounded / PASS, 0 = hallucinated / FAIL) and <code>source</code>.
+            A context can be a string or a JSON list of chunks.</span>
+        </label>
+        <p class="muted small">Ready-made test files are in the repo's <code>samples/</code> folder.</p>
+      </div>
+
+      <div id="dataset-card"></div>
+    </div>
+
+    <div class="panel" id="run-panel" hidden>
+      <div class="panel-head"><h2><span class="step">2</span> Run</h2></div>
+      <div class="run-grid">
+        <div class="field"><span>Metrics</span><div class="chips" id="batch-metrics"></div></div>
+        <label class="field"><span>Batch size</span>
+          <select id="batch-size">
+            <option>1</option><option>8</option><option>16</option><option selected>32</option>
+            <option>64</option><option>128</option>
+          </select>
+          <small class="muted">Rows per model call. 1 = per-row latency, larger = throughput.</small>
+        </label>
+        <label class="field"><span>Rows</span>
+          <input type="number" id="row-limit" min="1" placeholder="all">
+          <small class="muted">Leave empty for all loaded rows.</small>
+        </label>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="run-btn">Run evaluation</button>
+      </div>
+    </div>
+
+    <div class="panel" id="sys-panel">
+      <div class="panel-head"><h2>System load</h2><span class="muted small" id="sys-note"></span></div>
+      <div class="sys-grid">
+        <div class="sys-card">
+          <div class="k">CPU · this server</div>
+          <div class="v" id="sys-cpu">–</div>
+          <div class="gauge"><div id="sys-cpu-bar"></div></div>
+          <div class="d" id="sys-cpu-d">&nbsp;</div>
+          <svg class="spark" id="sys-cpu-spark" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="sys-card">
+          <div class="k" id="sys-mem-k">Memory</div>
+          <div class="v" id="sys-mem">–</div>
+          <div class="gauge"><div id="sys-mem-bar"></div></div>
+          <div class="d" id="sys-mem-d">&nbsp;</div>
+          <svg class="spark" id="sys-mem-spark" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="sys-card">
+          <div class="k">Per core <span class="muted" id="sys-cores-k"></span></div>
+          <div class="cores" id="sys-cores"></div>
+          <div class="d" id="sys-cores-d">&nbsp;</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="live" hidden>
+      <div id="live-top"></div>
+      <div class="feed-head">
+        <h3>Live results <span class="muted small" id="feed-count"></span></h3>
+        <div class="tally" id="tally"></div>
+        <label class="check"><input type="checkbox" id="follow" checked> Follow newest</label>
+      </div>
+      <div class="table-wrap feed" id="feed">
+        <table class="grid"><thead id="feed-head"></thead><tbody id="feed-body"></tbody></table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Run history</h2><span class="muted small">Compare speed across runs · kept until the server restarts</span></div>
+      <div id="history" class="empty">No runs yet.</div>
+    </div>
+  </section>
+
+  <!-- ============================================================ RESULTS -->
+  <section id="tab-results" class="tab" hidden>
+    <div class="panel">
+      <div class="panel-head wrap">
+        <label class="inline">Run <select id="job-select"></select></label>
+        <div class="btn-row">
+          <a class="btn ghost small" id="dl-csv" href="#">Download CSV</a>
+          <a class="btn ghost small" id="dl-jsonl" href="#">Download JSONL</a>
+        </div>
+      </div>
+      <div id="res-summary" class="empty">No finished runs yet. Start one on the <a href="#batch">Batch &amp; speed</a> tab.</div>
+    </div>
+
+    <div class="panel" id="res-table-panel" hidden>
+      <div class="toolbar">
+        <input type="search" id="res-q" placeholder="Search query, context, answer, id…">
+        <select id="res-flag">
+          <option value="">All rows</option>
+          <option value="any_fail">Any metric failed</option>
+          <option value="all_pass">All metrics passed</option>
+          <option value="answer_relevance">Answer not relevant</option>
+          <option value="context_relevance">Context not relevant</option>
+          <option value="faithfulness">Unfaithful</option>
+          <option value="hallucination">Hallucinated</option>
+          <option value="faithfulness_vs_label">Faithfulness ≠ label</option>
+          <option value="hallucination_vs_label">Hallucination ≠ label</option>
+        </select>
+        <span class="muted small" id="res-count"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="grid" id="res-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="pager" id="pager"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="detail">
+  <div class="dialog-head">
+    <h2 id="detail-title">Row</h2>
+    <div class="btn-row">
+      <button class="btn ghost small" id="detail-prev" title="Previous row (←)">←</button>
+      <button class="btn ghost small" id="detail-next" title="Next row (→)">→</button>
+      <button class="btn ghost small" id="detail-copy" title="Open this row in the Evaluate tab">Open in Evaluate</button>
+      <button class="btn ghost small" id="detail-close" title="Close (Esc)">✕</button>
+    </div>
+  </div>
+  <div id="detail-body"></div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
