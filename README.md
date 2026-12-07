@@ -53,6 +53,10 @@ A browser UI and API for the four evaluators:
   metric, and average and peak CPU and memory are recorded for every run, and a run history lets you compare speeds.
 - **Results**: pass rates, accuracy / AUC against labels (when the file has a `label` column), a per-source
   breakdown, a searchable, filterable and sortable table, full-row details with highlights, and CSV / JSONL download.
+- **Models**: a reference page for each evaluator. It covers:
+  - the teacher and student, the training datasets with train / dev / test row counts, the training command and hyperparameters
+  - dev, test and unseen-data results, broken down by source
+  - the exported ONNX files and their sizes, the config and threshold, and the ONNX inputs and outputs
 
 ### Run it locally
 
@@ -188,6 +192,7 @@ app/                         web UI + API (FastAPI) and the CLI benchmark
   system.py                  CPU / memory sampling (container-aware)
   server.py, static/         API, Server-Sent Events stream, single-page UI (no CDN; works offline)
   bench.py                   python -m app.bench
+  model_cards.json           training facts shown on the Models page (built by build_model_cards.py)
   requirements.txt           UI dependencies
 samples/                     test data (see samples/README.md)
 Dockerfile, docker-compose.yml, .dockerignore
@@ -220,7 +225,11 @@ fp32 `model.onnx` (over GitHub's 100 MB file limit), and unseen-set prediction d
 | hallucination-evals | KRLabsOrg/lettucedect-base-modernbert-en-v1 | jhu-clsp/ettin-encoder-32m |
 
 The decision threshold for each model is in its `*_config.json`. Results on data the model never saw are in
-`export/*-final/unseen_report.json`.
+`export/*-final/unseen_report.json`. The UI's **Models** tab shows the full picture for each model: datasets, split sizes,
+training settings, results and export details.
+
+The training artifacts are not in git: `runs/` (checkpoints, history) and `data/` (built datasets). After retraining, refresh
+the Models page data on the training machine with `python app/build_model_cards.py`, which rewrites `app/model_cards.json`.
 
 ## Training and export
 

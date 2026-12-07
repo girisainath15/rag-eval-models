@@ -120,12 +120,13 @@
 
   // ------------------------------------------------------------------ tabs
   function showTab(name) {
-    if (!["evaluate", "batch", "results"].includes(name)) name = "evaluate";
+    if (!["evaluate", "batch", "results", "models"].includes(name)) name = "evaluate";
     $$(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + name));
     $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === name));
     if (!INFO) return;
     if (name === "batch") Batch.history();
     if (name === "results") Results.jobs();
+    if (name === "models") Models.show();
   }
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
@@ -720,6 +721,150 @@
       const dlg = $("#detail");
       if (!dlg.open) dlg.showModal();
       $("#detail-body").scrollTop = 0;
+    },
+  };
+
+  // ------------------------------------------------------------------ Models page (static model cards + live export info)
+  const Models = {
+    loaded: false,
+    async show() {
+      if (this.loaded) return;
+      let d;
+      try { d = await api("/api/models"); } catch (e) { $("#models-body").textContent = e.message; return; }
+      this.loaded = true;
+      $("#models-body").outerHTML = `<div id="models-body" style="display:flex;flex-direction:column;gap:16px">${this.render(d)}</div>`;
+    },
+    auc(x) {
+      if (x == null) return "–";
+      const cls = x >= 0.85 ? "score-hi" : x < 0.65 ? "score-lo" : "";
+      return `<span class="${cls}">${fmt(x)}</span>`;
+    },
+    short: (name) => esc(String(name || "").split("/").pop()),
+    link: (name, url) => (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name)),
+    fileMb(live, file) { const f = (live.files || []).find((x) => x.name === file); return f ? `${fmt(f.mb, 1)} MB` : "–"; },
+    unseenRange(c) {
+      const sets = Object.values((c.unseen || {}).sets || {}).map((s) => s.auc).filter((x) => x != null);
+      if (!sets.length) return "–";
+      const lo = Math.min(...sets), hi = Math.max(...sets);
+      return sets.length === 1 ? this.auc(lo) : `${this.auc(lo)}–${this.auc(hi)}`;
+    },
+    render(d) {
+      const cards = d.cards, live = d.live, ms = M.filter((m) => cards[m]);
+      if (!ms.length) return `<div class="panel empty">app/model_cards.json is missing. Run <code>python app/build_model_cards.py</code> on the training machine.</div>`;
+      const a = cards[ms[0]].architecture || {};
+      const totalInt8 = ms.reduce((s, m) => s + ((live[m].files.find((f) => f.name === "model.int8.onnx") || {}).mb || 0), 0);
+      const overview = `<div class="panel">
+        <div class="panel-head"><h2>Models</h2><span class="muted small">${ms.length} evaluators · ${fmt(totalInt8, 0)} MB of int8 ONNX in total</span></div>
+        <p class="lead">Each evaluator is a 32M-parameter student, <b>${this.link(cards[ms[0]].student.name, cards[ms[0]].student.url)}</b>, distilled from a larger teacher on public datasets,
+          then exported to ONNX and quantized to int8, so it runs on CPU with no PyTorch.</p>
+        <div class="pipeline">
+          ${[["1 · Data", "build_data.py: public datasets + hard negatives / perturbations, grouped stratified splits"],
+             ["2 · Teacher", "a larger model scores every training row (cached)"],
+             ["3 · Student", "trained on gold labels + teacher scores, early stopping on dev"],
+             ["4 · Evaluate", "held-out test split + unseen datasets"],
+             ["5 · ONNX fp32", `export.py, ~${fmt(cards[ms[0]].export.fp32_onnx_mb, 0)} MB, checked against PyTorch`],
+             ["6 · int8", `dynamic quantization, ${fmt(totalInt8 / ms.length, 0)} MB, CPU serving`]]
+            .map(([t, s], i) => `${i ? `<div class="pipe-arrow">→</div>` : ""}<div class="pipe-step"><b>${t}</b><span>${s}</span></div>`).join("")}
+        </div>
+        <div class="arch">${[
+            `${esc((a.architectures || ["ModernBERT"])[0].replace(/For.*$/, ""))}`, `${a.num_hidden_layers} layers`, `hidden ${a.hidden_size}`,
+            `${a.num_attention_heads} heads`, `FFN ${a.intermediate_size}`, `vocab ${int(a.vocab_size)}`, `window ${int(a.max_position_embeddings)} tokens`,
+            `global attention every ${a.global_attn_every_n_layers} layers, local ${a.local_attention}`, "opset " + ((cards[ms[0]].export.int8_graph || {}).opset || "–")]
+            .map((t) => `<span class="tag">${t}</span>`).join("")}</div>
+        <div class="section-title">At a glance</div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>Evaluator</th><th>Teacher</th><th>Student</th><th class="n">α (teacher share)</th>
+          <th class="n">Train rows</th><th class="n">Test AUC</th><th class="n">Unseen AUC</th><th class="n">Threshold</th><th class="n">int8 ONNX</th><th class="n">fp32 ONNX</th></tr></thead><tbody>
+          ${ms.map((m) => { const c = cards[m], l = live[m];
+            const testAuc = m === "hallucination" ? (c.test && c.test.response || {}).auc : (c.test && c.test.all || {}).auc;
+            return `<tr class="clickable" onclick="document.getElementById('mc-${m}').scrollIntoView({behavior:'smooth'})">
+              <td><b>${esc(c.task)}</b></td><td>${this.short(c.teacher.name)} <span class="muted">${esc(c.teacher.params)}</span></td>
+              <td>${this.short(c.student.name)}</td><td class="n">${c.training.alpha}</td>
+              <td class="n">${int((c.splits || {}).total ? c.splits.total.train : null)}</td>
+              <td class="n">${this.auc(testAuc)}${m === "hallucination" ? ` <span class="muted small">resp.</span>` : ""}</td>
+              <td class="n">${this.unseenRange(c)}</td><td class="n">${fmt(l.threshold)}</td>
+              <td class="n">${this.fileMb(l, "model.int8.onnx")}</td><td class="n muted">${c.export.fp32_onnx_mb ? fmt(c.export.fp32_onnx_mb, 0) + " MB" : "–"}</td></tr>`; }).join("")}
+          </tbody></table></div>
+        <p class="note">AUC colour: green ≥ 0.85, orange &lt; 0.65. "Unseen" = datasets the model never trained on (range across sets). The fp32 ONNX files and PyTorch
+          checkpoints are not in the repo (over GitHub's 100 MB limit); only the int8 models ship. HaluBench's HaluEval / RAGTruth parts overlap training sources.</p>
+      </div>`;
+      return overview + ms.map((m) => this.card(m, cards[m], live[m])).join("");
+    },
+    card(m, c, l) {
+      const isH = m === "hallucination";
+      const kv = (rows) => `<table class="kvt">${rows.filter(Boolean).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`;
+      const sp = c.splits;
+      const splitTable = sp ? `<div class="table-wrap" style="margin-top:10px"><table class="grid"><thead><tr><th>Dataset</th><th class="n">Train</th><th class="n">Dev</th><th class="n">Test</th></tr></thead><tbody>
+          ${Object.entries(sp.by_dataset).sort((x, y) => y[1].train - x[1].train).map(([k, v]) => `<tr><td><span class="tag">${esc(k)}</span></td><td class="n">${int(v.train)}</td><td class="n">${int(v.dev)}</td><td class="n">${int(v.test)}</td></tr>`).join("")}
+          ${sp.total ? `<tr><td><b>Total</b></td><td class="n"><b>${int(sp.total.train)}</b></td><td class="n"><b>${int(sp.total.dev)}</b></td><td class="n"><b>${int(sp.total.test)}</b></td></tr>` : ""}
+        </tbody></table></div>` : "";
+      let quality;
+      if (isH) {
+        const r = (label, x) => `<tr><td>${label}</td><td class="n">${int((x.response || x).n)}</td><td class="n">${x.token_f1 != null ? fmt(x.token_f1) : "–"}</td><td class="n">${x.span_f1 != null ? fmt(x.span_f1) : "–"}</td>
+          <td class="n">${this.auc((x.response || x).auc)}</td><td class="n">${fmt((x.response || x).f1)}</td><td class="n">${fmt((x.response || x).accuracy)}</td></tr>`;
+        const sets = Object.entries((c.unseen || {}).sets || {});
+        quality = `<table class="grid"><thead><tr><th>Split</th><th class="n">n</th><th class="n">Token F1</th><th class="n">Span F1</th><th class="n">Resp. AUC</th><th class="n">Resp. F1</th><th class="n">Resp. acc</th></tr></thead><tbody>
+          ${c.dev ? r("Dev", c.dev) : ""}${c.test ? r("Test", c.test) : ""}
+          ${sets.map(([k, v]) => r(`Unseen · ${esc(k)}`, v)).join("")}
+        </tbody></table>
+        ${sets.filter(([, v]) => v.caught != null).map(([k, v]) => `<p class="note">${esc(k)}: flagged ${pct(v.caught, 0)} of hallucinated answers and passed ${pct(v.clean_accepted, 0)} of clean ones.</p>`).join("")}
+        <p class="note">Token / span F1 = how well the flagged words match the gold hallucinated words. Response = whole answer flagged or not.</p>`;
+      } else {
+        const r = (label, x) => x ? `<tr><td>${label}</td><td class="n">${int(x.n)}</td><td class="n">${this.auc(x.auc)}</td><td class="n">${fmt(x.f1)}</td><td class="n">${fmt(x.precision)}</td><td class="n">${fmt(x.recall)}</td><td class="n">${fmt(x.accuracy)}</td></tr>` : "";
+        const u = c.unseen || {};
+        quality = `<table class="grid"><thead><tr><th>Split</th><th class="n">n</th><th class="n">AUC</th><th class="n">F1</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">Accuracy</th></tr></thead><tbody>
+          ${r("Dev", c.dev)}${r("Test", c.test && c.test.all)}${c.test_long ? r("Test · long (~5K tokens)", c.test_long) : ""}
+          ${Object.entries(u.sets || {}).map(([k, v]) => r(`Unseen · ${esc(k)}`, v)).join("")}
+          ${u.overall && Object.keys(u.sets || {}).length > 1 ? r("Unseen · overall", u.overall) : ""}
+        </tbody></table>`;
+      }
+      const bySource = c.test && c.test.by_source && Object.keys(c.test.by_source).length ? `<details class="more"><summary>Test results by source${!isH && c.test.by_length ? " and by length" : ""}</summary>
+        <div class="table-wrap" style="margin-top:8px"><table class="grid"><thead><tr><th>Source</th>${isH ? `<th class="n">Token F1</th><th class="n">Resp. AUC</th>` : `<th class="n">n</th><th class="n">AUC</th><th class="n">F1</th><th class="n">Accuracy</th>`}</tr></thead><tbody>
+        ${Object.entries(c.test.by_source).map(([k, v]) => isH
+          ? `<tr><td><span class="tag">${esc(k)}</span></td><td class="n">${fmt(v.token_f1)}</td><td class="n">${v.response_auc ? this.auc(v.response_auc) : "–"}</td></tr>`
+          : `<tr><td><span class="tag">${esc(k)}</span></td><td class="n">${int(v.n)}</td><td class="n">${this.auc(v.auc)}</td><td class="n">${fmt(v.f1)}</td><td class="n">${fmt(v.accuracy)}</td></tr>`).join("")}
+        ${!isH ? Object.entries(c.test.by_length || {}).map(([k, v]) => `<tr><td>length ${esc(k)} tokens</td><td class="n">${int(v.n)}</td><td class="n">${this.auc(v.auc)}</td><td class="n">${fmt(v.f1)}</td><td class="n">${fmt(v.accuracy)}</td></tr>`).join("") : ""}
+        </tbody></table></div><p class="note">${isH
+          ? "HaluEval test rows carry no gold word spans, so their token F1 is 0 by construction; judge them by response AUC. Perturbation rows are all hallucinated, so they have no AUC."
+          : "Sources containing only one class have no AUC and a 0 F1 for that class; read their accuracy instead."}</p></details>` : "";
+      const g = c.export.int8_graph || {};
+      const io = (xs) => xs.map((x) => `<span class="mono">${esc(x.name)}</span> <span class="muted mono">[${x.shape.map(esc).join(", ")}] ${esc(x.type.replace("tensor(", "").replace(")", ""))}</span>`).join("<br>");
+      return `<div class="panel model-card" id="mc-${m}">
+        <div class="mc-head"><h2>${esc(c.task)}</h2><span class="muted small">${esc(c.project)} · ${esc(c.head)}</span></div>
+        <p class="lead"><b>Input:</b> ${esc(c.input)} &nbsp;→&nbsp; <b>Output:</b> ${esc(c.output)}</p>
+        <div class="mc-grid">
+          <div class="mc-block"><h3>Teacher → student</h3>${kv([
+            ["Teacher", `${this.link(c.teacher.name, c.teacher.url)} <span class="muted">(${esc(c.teacher.params)})</span>`],
+            ["Student", `${this.link(c.student.name, c.student.url)} <span class="muted">(${esc(c.student.params)})</span>`],
+            ["Loss mix α", `${c.training.alpha} — ${Math.round(c.training.alpha * 100)}% of the loss from the teacher's scores, ${Math.round((1 - c.training.alpha) * 100)}% from gold labels`],
+            ["Teacher preset", `<span class="mono">--teacher ${esc(c.teacher.preset)}</span>`],
+            ["Other students", (c.other_students || []).map((s) => this.short(s)).join(", ") || "–"]])}</div>
+          <div class="mc-block"><h3>Training run</h3>${kv([
+            ["Epochs (max)", c.training.epochs], ["Learning rate", esc(c.training.lr)],
+            ["Train max length", `${int(c.training.train_max_len)} tokens <span class="muted">(serves up to ${int(l.serve_max_len)})</span>`],
+            ["Best checkpoint", `step ${int(c.training.best_step)}`], ["Early stopping", esc(c.training.early_stopping)]])}
+            <pre class="cmd">${esc(c.command)}</pre></div>
+          <div class="mc-block"><h3>Training data</h3><ul class="dlist">${c.train_data.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${splitTable}</div>
+          <div class="mc-block"><h3>Unseen test data</h3><ul class="dlist">${c.unseen_data.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+            <h3 style="margin-top:14px">Quality</h3><div class="table-wrap">${quality}</div>${bySource}</div>
+          <div class="mc-block wide"><h3>ONNX export &amp; config (deployed)</h3>
+            <div class="mc-grid" style="margin-top:0">
+              <div>${kv([
+                ["Folder", `<span class="mono">${esc(l.dir)}</span>`],
+                ["Served model", `<span class="mono">${esc(l.model_file)}</span> · <b>${this.fileMb(l, "model.int8.onnx")}</b>`],
+                ["fp32 ONNX", c.export.fp32_onnx_mb ? `${fmt(c.export.fp32_onnx_mb, 1)} MB <span class="muted">(not in repo)</span>` : "–"],
+                ["PyTorch checkpoint", c.export.checkpoint_mb ? `${fmt(c.export.checkpoint_mb, 1)} MB <span class="muted">(not in repo)</span>` : "–"],
+                ["Quantization", esc(c.export.quantization)],
+                ["Graph", `opset ${g.opset || "–"} · ${int(g.nodes)} nodes · ${Object.entries(g.quant_ops || {}).map(([k, v]) => `${esc(k)} ×${v}`).join(", ")}`],
+                ["Runtime", `${esc((l.providers || []).join(", "))} · loaded in ${fmt(l.load_seconds, 2)} s`]])}</div>
+              <div>${kv([
+                ["Threshold", `<b>${fmt(l.threshold, 4)}</b> <span class="muted">(chosen on dev)</span>`],
+                ["Window", `${int(l.serve_max_len)} tokens`], ["Tokenizer vocab", int(l.vocab_size)],
+                ["Inputs", io(l.inputs)], ["Outputs", io(l.outputs)],
+                ["Files", l.files.map((f) => `<span class="mono">${esc(f.name)}</span> <span class="muted">${f.bytes < 1048576 ? `${Math.max(1, Math.round(f.bytes / 1024))} KB` : `${fmt(f.bytes / 1048576, 1)} MB`}</span>`).join("<br>")]])}</div>
+            </div>
+            <details class="more"><summary>Config file (${esc(c.export.dir.split("/").pop().split("-")[0])}_config.json)</summary><pre class="cmd">${esc(JSON.stringify(l.config, null, 2))}</pre></details>
+          </div>
+        </div></div>`;
     },
   };
 

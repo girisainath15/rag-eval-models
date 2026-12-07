@@ -310,3 +310,33 @@ dialog::backdrop { background: rgba(10, 10, 15, .45); }
 @media (max-width: 900px) {
   .sys-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------------------------------------------------------------- models page */
+.lead { color: var(--muted); margin: 4px 0 0; max-width: 900px; }
+.pipeline { display: flex; align-items: stretch; gap: 0; margin: 16px 0 6px; overflow-x: auto; padding-bottom: 4px; }
+.pipe-step { flex: 1 0 150px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); font-size: 12.5px; }
+.pipe-step b { display: block; font-size: 13px; margin-bottom: 2px; }
+.pipe-step span { color: var(--muted); }
+.pipe-arrow { flex: none; display: grid; place-items: center; width: 26px; color: var(--muted); font-size: 16px; }
+.arch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.arch .tag { font-size: 12px; padding: 2px 8px; }
+.model-card .mc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.model-card .mc-head h2 { font-size: 17px; }
+.mc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.mc-block { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; background: var(--panel-2); min-width: 0; }
+.mc-block.wide { grid-column: 1 / -1; }
+.mc-block h3 { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+.kvt { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kvt td { padding: 4px 0; vertical-align: top; border-bottom: 1px dashed var(--line); }
+.kvt tr:last-child td { border-bottom: 0; }
+.kvt td:first-child { color: var(--muted); width: 38%; padding-right: 10px; }
+.kvt a { word-break: break-all; }
+.mono { font-family: var(--mono); font-size: 12px; }
+pre.cmd { margin: 8px 0 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; }
+.dlist { margin: 0; padding-left: 18px; font-size: 13px; }
+.dlist li { margin: 2px 0; }
+details.more { margin-top: 10px; }
+details.more summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
+.score-hi { color: var(--good); font-weight: 650; }
+.score-lo { color: var(--bad); font-weight: 650; }
+@media (max-width: 900px) { .mc-grid { grid-template-columns: minmax(0, 1fr); } }

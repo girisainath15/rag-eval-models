@@ -100,6 +100,14 @@ def info():
             "auth": bool(AUTH_PASS)}
 
 
+@app.get("/api/models")
+def models():
+    """Model cards (teachers, students, data, training, results; from app/model_cards.json) + live export details."""
+    path = Path(__file__).resolve().parent / "model_cards.json"
+    cards = json.loads(path.read_text(encoding="utf-8"))["cards"] if path.exists() else {}
+    return {"cards": cards, "live": state["engine"].model_files()}
+
+
 # ---------------------------------------------------------------- single evaluation
 
 class EvalRequest(BaseModel):

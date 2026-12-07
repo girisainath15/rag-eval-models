@@ -1,0 +1,979 @@
+{
+ "generated_from": "training artifacts (runs/, data/, export/)",
+ "cards": {
+  "answer_relevance": {
+   "project": "relevance-evals",
+   "task": "Answer relevance",
+   "head": "Sequence classification (1 logit, sigmoid)",
+   "input": "question + answer",
+   "output": "0–1 score: does the answer address the question?",
+   "teacher": {
+    "name": "Alibaba-NLP/gte-reranker-modernbert-base",
+    "params": "149M",
+    "preset": "quality",
+    "url": "https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base"
+   },
+   "other_students": [
+    "jhu-clsp/ettin-encoder-17m"
+   ],
+   "train_data": [
+    "Natural Questions (long passages)",
+    "MS MARCO v1.1",
+    "WikiQA",
+    "SQuAD v2 sentences",
+    "TF-IDF mined hard negatives",
+    "Evasive-answer templates",
+    "Joined same-question answers"
+   ],
+   "unseen_data": [
+    "GooAQ",
+    "ELI5",
+    "FiQA (BEIR)"
+   ],
+   "hyper": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4
+   },
+   "command": "python scripts/build_data.py --profile quick\npython scripts/train.py --base fast --teacher quality --alpha 0.9 \\\n    --epochs 10 --lr 6e-5 --evals 20 --patience 4 --out runs/rel-final\npython scripts/evaluate.py --ckpt runs/rel-final/best\npython scripts/export.py --ckpt runs/rel-final/best --out export/rel-final\npython scripts/eval_unseen.py --model export/rel-final",
+   "student": {
+    "name": "jhu-clsp/ettin-encoder-32m",
+    "params": "32M",
+    "url": "https://huggingface.co/jhu-clsp/ettin-encoder-32m"
+   },
+   "training": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4,
+    "train_max_len": 1024,
+    "best_step": 13533,
+    "early_stopping": "dev check every half epoch (20 over 10 epochs); stop after 4 checks without improvement; best checkpoint kept"
+   },
+   "splits": {
+    "total": {
+     "train": 65091,
+     "dev": 3618,
+     "test": 3603
+    },
+    "by_dataset": {
+     "concat-same-query": {
+      "train": 1,
+      "dev": 0,
+      "test": 0
+     },
+     "evasive": {
+      "train": 2126,
+      "dev": 128,
+      "test": 105
+     },
+     "msmarco": {
+      "train": 24586,
+      "dev": 1368,
+      "test": 1362
+     },
+     "nq": {
+      "train": 26507,
+      "dev": 1460,
+      "test": 1478
+     },
+     "squad": {
+      "train": 8426,
+      "dev": 470,
+      "test": 470
+     },
+     "wikiqa": {
+      "train": 3445,
+      "dev": 192,
+      "test": 188
+     }
+    }
+   },
+   "dev": {
+    "n": 3000,
+    "precision": 0.8696,
+    "recall": 0.8716,
+    "f1": 0.8706,
+    "accuracy": 0.848,
+    "auc": 0.9182
+   },
+   "test": {
+    "all": {
+     "n": 3603,
+     "precision": 0.8614,
+     "recall": 0.8573,
+     "f1": 0.8593,
+     "accuracy": 0.8357,
+     "auc": 0.9133
+    },
+    "by_source": {
+     "evasive": {
+      "n": 105,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "auc": null
+     },
+     "msmarco": {
+      "n": 584,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.6473,
+      "auc": null
+     },
+     "msmarco/hard": {
+      "n": 475,
+      "precision": 1.0,
+      "recall": 0.7789,
+      "f1": 0.8757,
+      "accuracy": 0.7789,
+      "auc": null
+     },
+     "msmarco/random": {
+      "n": 303,
+      "precision": 1.0,
+      "recall": 0.9736,
+      "f1": 0.9866,
+      "accuracy": 0.9736,
+      "auc": null
+     },
+     "nq": {
+      "n": 600,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.9083,
+      "auc": null
+     },
+     "nq/hard": {
+      "n": 576,
+      "precision": 1.0,
+      "recall": 0.8194,
+      "f1": 0.9008,
+      "accuracy": 0.8194,
+      "auc": null
+     },
+     "nq/random": {
+      "n": 302,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "auc": null
+     },
+     "squad": {
+      "n": 470,
+      "precision": 0.9119,
+      "recall": 0.7619,
+      "f1": 0.8302,
+      "accuracy": 0.8468,
+      "auc": 0.9306
+     },
+     "wikiqa": {
+      "n": 188,
+      "precision": 0.8713,
+      "recall": 0.7521,
+      "f1": 0.8073,
+      "accuracy": 0.7766,
+      "auc": 0.8637
+     }
+    },
+    "by_length": {
+     "<=128": {
+      "n": 2754,
+      "precision": 0.8353,
+      "recall": 0.8514,
+      "f1": 0.8433,
+      "accuracy": 0.8159,
+      "auc": 0.8989
+     },
+     "129-512": {
+      "n": 846,
+      "precision": 0.9527,
+      "recall": 0.8755,
+      "f1": 0.9125,
+      "accuracy": 0.8995,
+      "auc": 0.946
+     }
+    }
+   },
+   "unseen": {
+    "sets": {
+     "eli5": {
+      "n": 3078,
+      "precision": 0.8715,
+      "recall": 0.9495,
+      "f1": 0.9088,
+      "accuracy": 0.8713,
+      "auc": 0.9296
+     },
+     "fiqa": {
+      "n": 2015,
+      "precision": 0.8554,
+      "recall": 0.9129,
+      "f1": 0.8832,
+      "accuracy": 0.8362,
+      "auc": 0.8879
+     },
+     "gooaq": {
+      "n": 2920,
+      "precision": 0.9357,
+      "recall": 0.9474,
+      "f1": 0.9415,
+      "accuracy": 0.9226,
+      "auc": 0.9731
+     }
+    },
+    "overall": {
+     "n": 8013,
+     "precision": 0.8894,
+     "recall": 0.9394,
+     "f1": 0.9137,
+     "accuracy": 0.8812,
+     "auc": 0.9399
+    }
+   },
+   "architecture": {
+    "architectures": [
+     "ModernBertForSequenceClassification"
+    ],
+    "hidden_size": 384,
+    "num_hidden_layers": 10,
+    "num_attention_heads": 6,
+    "intermediate_size": 576,
+    "vocab_size": 50368,
+    "max_position_embeddings": 7999,
+    "global_attn_every_n_layers": 3,
+    "local_attention": 128
+   },
+   "export": {
+    "dir": "relevance-evals/export/rel-final",
+    "int8_onnx_mb": 31.1,
+    "fp32_onnx_mb": 122.4,
+    "checkpoint_mb": 122.2,
+    "int8_graph": {
+     "opset": 17,
+     "nodes": 1625,
+     "quant_ops": {
+      "DynamicQuantizeLinear": 42,
+      "MatMulInteger": 42
+     },
+     "producer": "onnx.quantize 0.1.0"
+    },
+    "quantization": "Dynamic int8: weights int8, activations quantized per call (DynamicQuantizeLinear + MatMulInteger)"
+   }
+  },
+  "context_relevance": {
+   "project": "context-evals",
+   "task": "Context relevance",
+   "head": "Sequence classification (1 logit, sigmoid)",
+   "input": "question + retrieved context (one chunk, or several joined)",
+   "output": "0–1 score per chunk: does it contain what is needed to answer?",
+   "teacher": {
+    "name": "Alibaba-NLP/gte-reranker-modernbert-base",
+    "params": "149M",
+    "preset": "quality",
+    "url": "https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base"
+   },
+   "other_students": [
+    "jhu-clsp/ettin-encoder-17m"
+   ],
+   "train_data": [
+    "SQuAD v2 (including unanswerable paragraphs)",
+    "MS MARCO v1.1 passages",
+    "Natural Questions passages",
+    "Built multi-chunk sets (gold passage among 3–8 distractors)"
+   ],
+   "unseen_data": [
+    "FiQA (BEIR)",
+    "SciFact (BEIR)",
+    "test_long chunk sets (~5K tokens)"
+   ],
+   "hyper": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4
+   },
+   "command": "python scripts/build_data.py --profile quick\npython scripts/train.py --base fast --teacher quality --alpha 0.9 \\\n    --epochs 10 --lr 6e-5 --evals 20 --patience 4 --out runs/ctx-final\npython scripts/evaluate.py --ckpt runs/ctx-final/best\npython scripts/evaluate.py --ckpt runs/ctx-final/best --split test_long\npython scripts/export.py --ckpt runs/ctx-final/best --out export/ctx-final\npython scripts/eval_unseen.py --model export/ctx-final",
+   "student": {
+    "name": "jhu-clsp/ettin-encoder-32m",
+    "params": "32M",
+    "url": "https://huggingface.co/jhu-clsp/ettin-encoder-32m"
+   },
+   "training": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4,
+    "train_max_len": 1024,
+    "best_step": 13496,
+    "early_stopping": "dev check every half epoch (20 over 10 epochs); stop after 4 checks without improvement; best checkpoint kept"
+   },
+   "splits": {
+    "total": {
+     "train": 80446,
+     "dev": 4436,
+     "test": 4479
+    },
+    "by_dataset": {
+     "composite-medium": {
+      "train": 9904,
+      "dev": 548,
+      "test": 570
+     },
+     "msmarco": {
+      "train": 26128,
+      "dev": 1452,
+      "test": 1452
+     },
+     "nq": {
+      "train": 26494,
+      "dev": 1454,
+      "test": 1479
+     },
+     "squad": {
+      "train": 17920,
+      "dev": 982,
+      "test": 978
+     }
+    }
+   },
+   "dev": {
+    "n": 3000,
+    "precision": 0.7062,
+    "recall": 0.8638,
+    "f1": 0.7771,
+    "accuracy": 0.7393,
+    "auc": 0.841
+   },
+   "test": {
+    "all": {
+     "n": 4479,
+     "precision": 0.702,
+     "recall": 0.8629,
+     "f1": 0.7742,
+     "accuracy": 0.7343,
+     "auc": 0.8478
+    },
+    "by_source": {
+     "composite-medium": {
+      "n": 570,
+      "precision": 0.5931,
+      "recall": 0.9719,
+      "f1": 0.7367,
+      "accuracy": 0.6526,
+      "auc": 0.8589
+     },
+     "msmarco": {
+      "n": 726,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.5441,
+      "auc": null
+     },
+     "msmarco/unselected": {
+      "n": 726,
+      "precision": 1.0,
+      "recall": 0.7507,
+      "f1": 0.8576,
+      "accuracy": 0.7507,
+      "auc": null
+     },
+     "nq": {
+      "n": 600,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.6,
+      "auc": null
+     },
+     "nq/hard": {
+      "n": 571,
+      "precision": 1.0,
+      "recall": 0.9159,
+      "f1": 0.9561,
+      "accuracy": 0.9159,
+      "auc": null
+     },
+     "nq/random": {
+      "n": 308,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "accuracy": 1.0,
+      "auc": null
+     },
+     "squad": {
+      "n": 504,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "accuracy": 0.7917,
+      "auc": null
+     },
+     "squad/same-article": {
+      "n": 228,
+      "precision": 1.0,
+      "recall": 0.9956,
+      "f1": 0.9978,
+      "accuracy": 0.9956,
+      "auc": null
+     },
+     "squad/unanswerable": {
+      "n": 246,
+      "precision": 1.0,
+      "recall": 0.6504,
+      "f1": 0.7882,
+      "accuracy": 0.6504,
+      "auc": null
+     }
+    },
+    "by_length": {
+     "<=256": {
+      "n": 3665,
+      "precision": 0.721,
+      "recall": 0.8478,
+      "f1": 0.7793,
+      "accuracy": 0.7443,
+      "auc": 0.8513
+     },
+     "257-1024": {
+      "n": 775,
+      "precision": 0.6261,
+      "recall": 0.9326,
+      "f1": 0.7492,
+      "accuracy": 0.689,
+      "auc": 0.8645
+     },
+     "1025-4096": {
+      "n": 39,
+      "precision": 0.7027,
+      "recall": 0.963,
+      "f1": 0.8125,
+      "accuracy": 0.6923,
+      "auc": 0.784
+     }
+    }
+   },
+   "test_long": {
+    "n": 3660,
+    "precision": 0.5157,
+    "recall": 0.9967,
+    "f1": 0.6797,
+    "accuracy": 0.5303,
+    "auc": 0.7984
+   },
+   "unseen": {
+    "sets": {
+     "fiqa": {
+      "n": 2500,
+      "precision": 0.6325,
+      "recall": 0.88,
+      "f1": 0.736,
+      "accuracy": 0.6212,
+      "auc": 0.698
+     },
+     "scifact": {
+      "n": 1500,
+      "precision": 0.6677,
+      "recall": 0.9511,
+      "f1": 0.7846,
+      "accuracy": 0.6867,
+      "auc": 0.8042
+     }
+    },
+    "overall": {
+     "n": 4000,
+     "precision": 0.6459,
+     "recall": 0.9067,
+     "f1": 0.7544,
+     "accuracy": 0.6458,
+     "auc": 0.7394
+    }
+   },
+   "architecture": {
+    "architectures": [
+     "ModernBertForSequenceClassification"
+    ],
+    "hidden_size": 384,
+    "num_hidden_layers": 10,
+    "num_attention_heads": 6,
+    "intermediate_size": 576,
+    "vocab_size": 50368,
+    "max_position_embeddings": 7999,
+    "global_attn_every_n_layers": 3,
+    "local_attention": 128
+   },
+   "export": {
+    "dir": "context-evals/export/ctx-final",
+    "int8_onnx_mb": 31.1,
+    "fp32_onnx_mb": 122.4,
+    "checkpoint_mb": 122.2,
+    "int8_graph": {
+     "opset": 17,
+     "nodes": 1625,
+     "quant_ops": {
+      "DynamicQuantizeLinear": 42,
+      "MatMulInteger": 42
+     },
+     "producer": "onnx.quantize 0.1.0"
+    },
+    "quantization": "Dynamic int8: weights int8, activations quantized per call (DynamicQuantizeLinear + MatMulInteger)"
+   }
+  },
+  "faithfulness": {
+   "project": "faithfulness-evals",
+   "task": "Faithfulness",
+   "head": "Sequence classification (1 logit, sigmoid); per-sentence mode for long contexts",
+   "input": "question (optional) + context + answer",
+   "output": "0–1 score: is every claim supported? Plus which sentence is not.",
+   "teacher": {
+    "name": "vectara/hallucination_evaluation_model (HHEM-2.1-open)",
+    "params": "~0.1B (flan-t5-base)",
+    "preset": "hhem",
+    "url": "https://huggingface.co/vectara/hallucination_evaluation_model"
+   },
+   "other_students": [
+    "jhu-clsp/ettin-encoder-68m",
+    "jhu-clsp/ettin-encoder-17m"
+   ],
+   "train_data": [
+    "RAGTruth (whole responses + single sentences)",
+    "HaluEval (qa, summarization, dialogue)",
+    "ANLI r1–r3",
+    "Number / name / negation perturbations"
+   ],
+   "unseen_data": [
+    "HaluBench (FinanceBench, PubMedQA, CovidQA, DROP)",
+    "LLM-AggreFact (optional, gated)"
+   ],
+   "hyper": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4
+   },
+   "command": "python scripts/build_data.py --profile quick\npython scripts/train.py --base fast --teacher hhem --alpha 0.9 \\\n    --epochs 10 --lr 6e-5 --evals 20 --patience 4 --out runs/faith-final\npython scripts/evaluate.py --ckpt runs/faith-final/best\npython scripts/export.py --ckpt runs/faith-final/best --out export/faith-final\npython scripts/eval_unseen.py --model export/faith-final",
+   "student": {
+    "name": "jhu-clsp/ettin-encoder-32m",
+    "params": "32M",
+    "url": "https://huggingface.co/jhu-clsp/ettin-encoder-32m"
+   },
+   "training": {
+    "alpha": 0.9,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4,
+    "train_max_len": 2048,
+    "best_step": 10990,
+    "early_stopping": "dev check every half epoch (20 over 10 epochs); stop after 4 checks without improvement; best checkpoint kept"
+   },
+   "splits": {
+    "total": {
+     "train": 71500,
+     "dev": 3977,
+     "test": 3946
+    },
+    "by_dataset": {
+     "anli": {
+      "train": 8129,
+      "dev": 449,
+      "test": 422
+     },
+     "halueval": {
+      "train": 13260,
+      "dev": 738,
+      "test": 738
+     },
+     "perturb": {
+      "train": 4243,
+      "dev": 223,
+      "test": 259
+     },
+     "ragtruth": {
+      "train": 15228,
+      "dev": 847,
+      "test": 848
+     },
+     "ragtruth/sentence": {
+      "train": 30640,
+      "dev": 1720,
+      "test": 1679
+     }
+    }
+   },
+   "dev": {
+    "n": 3000,
+    "precision": 0.6155,
+    "recall": 0.7604,
+    "f1": 0.6803,
+    "accuracy": 0.7297,
+    "auc": 0.8151
+   },
+   "test": {
+    "all": {
+     "n": 3946,
+     "precision": 0.6088,
+     "recall": 0.7526,
+     "f1": 0.6731,
+     "accuracy": 0.7162,
+     "auc": 0.8088
+    },
+    "by_source": {
+     "anli": {
+      "n": 422,
+      "precision": 0.7791,
+      "recall": 0.9062,
+      "f1": 0.8379,
+      "accuracy": 0.7607,
+      "auc": 0.8178
+     },
+     "halueval/dialogue": {
+      "n": 198,
+      "precision": 0.5632,
+      "recall": 0.9899,
+      "f1": 0.7179,
+      "accuracy": 0.6111,
+      "auc": 0.8264
+     },
+     "halueval/qa": {
+      "n": 404,
+      "precision": 0.9366,
+      "recall": 0.6584,
+      "f1": 0.7733,
+      "accuracy": 0.8069,
+      "auc": 0.8722
+     },
+     "halueval/summarization": {
+      "n": 136,
+      "precision": 0.6981,
+      "recall": 0.5441,
+      "f1": 0.6116,
+      "accuracy": 0.6544,
+      "auc": 0.699
+     },
+     "perturb/entity": {
+      "n": 74,
+      "precision": 1.0,
+      "recall": 0.2973,
+      "f1": 0.4583,
+      "accuracy": 0.2973,
+      "auc": null
+     },
+     "perturb/negation": {
+      "n": 116,
+      "precision": 1.0,
+      "recall": 0.6724,
+      "f1": 0.8041,
+      "accuracy": 0.6724,
+      "auc": null
+     },
+     "perturb/number": {
+      "n": 69,
+      "precision": 1.0,
+      "recall": 0.6522,
+      "f1": 0.7895,
+      "accuracy": 0.6522,
+      "auc": null
+     },
+     "ragtruth/Data2txt": {
+      "n": 340,
+      "precision": 0.7143,
+      "recall": 0.974,
+      "f1": 0.8242,
+      "accuracy": 0.7176,
+      "auc": 0.8006
+     },
+     "ragtruth/QA": {
+      "n": 298,
+      "precision": 0.7442,
+      "recall": 0.6809,
+      "f1": 0.7111,
+      "accuracy": 0.8255,
+      "auc": 0.8576
+     },
+     "ragtruth/Summary": {
+      "n": 210,
+      "precision": 0.8485,
+      "recall": 0.4,
+      "f1": 0.5437,
+      "accuracy": 0.7762,
+      "auc": 0.8131
+     },
+     "ragtruth/sentence": {
+      "n": 1679,
+      "precision": 0.2651,
+      "recall": 0.733,
+      "f1": 0.3894,
+      "accuracy": 0.6974,
+      "auc": 0.7887
+     }
+    },
+    "by_length": {
+     "<=256": {
+      "n": 1140,
+      "precision": 0.7753,
+      "recall": 0.8287,
+      "f1": 0.8011,
+      "accuracy": 0.7535,
+      "auc": 0.8226
+     },
+     "257-1024": {
+      "n": 2501,
+      "precision": 0.4858,
+      "recall": 0.6591,
+      "f1": 0.5593,
+      "accuracy": 0.7089,
+      "auc": 0.776
+     },
+     "1025-2048": {
+      "n": 305,
+      "precision": 0.5869,
+      "recall": 0.8446,
+      "f1": 0.6925,
+      "accuracy": 0.6361,
+      "auc": 0.7093
+     }
+    }
+   },
+   "unseen": {
+    "sets": {
+     "halubench": {
+      "n": 1600,
+      "precision": 0.5465,
+      "recall": 0.7638,
+      "f1": 0.6371,
+      "accuracy": 0.565,
+      "auc": 0.5835
+     }
+    },
+    "overall": {
+     "n": 1600,
+     "precision": 0.5465,
+     "recall": 0.7638,
+     "f1": 0.6371,
+     "accuracy": 0.565,
+     "auc": 0.5835
+    }
+   },
+   "architecture": {
+    "architectures": [
+     "ModernBertForSequenceClassification"
+    ],
+    "hidden_size": 384,
+    "num_hidden_layers": 10,
+    "num_attention_heads": 6,
+    "intermediate_size": 576,
+    "vocab_size": 50368,
+    "max_position_embeddings": 7999,
+    "global_attn_every_n_layers": 3,
+    "local_attention": 128
+   },
+   "export": {
+    "dir": "faithfulness-evals/export/faith-final",
+    "int8_onnx_mb": 31.1,
+    "fp32_onnx_mb": 122.4,
+    "checkpoint_mb": 122.2,
+    "int8_graph": {
+     "opset": 17,
+     "nodes": 1625,
+     "quant_ops": {
+      "DynamicQuantizeLinear": 42,
+      "MatMulInteger": 42
+     },
+     "producer": "onnx.quantize 0.1.0"
+    },
+    "quantization": "Dynamic int8: weights int8, activations quantized per call (DynamicQuantizeLinear + MatMulInteger)"
+   }
+  },
+  "hallucination": {
+   "project": "hallucination-evals",
+   "task": "Hallucination spans",
+   "head": "Token classification (1 logit per token, sigmoid)",
+   "input": "question (optional) + context + answer",
+   "output": "Which words of the answer are unsupported; response score = most suspicious token.",
+   "teacher": {
+    "name": "KRLabsOrg/lettucedect-base-modernbert-en-v1",
+    "params": "~150M (ModernBERT-base)",
+    "preset": "lettuce-base",
+    "url": "https://huggingface.co/KRLabsOrg/lettucedect-base-modernbert-en-v1"
+   },
+   "other_students": [
+    "jhu-clsp/ettin-encoder-68m",
+    "jhu-clsp/ettin-encoder-17m"
+   ],
+   "train_data": [
+    "RAGTruth hallucination spans (official test split kept for test)",
+    "HaluEval (hallucinated answers located by the teacher)",
+    "Perturbations with exact spans (number / entity / negation)"
+   ],
+   "unseen_data": [
+    "HaluBench (response level)",
+    "RAGTruth official test (span level)"
+   ],
+   "hyper": {
+    "alpha": 0.5,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4
+   },
+   "command": "python scripts/build_data.py --profile quick\npython scripts/train.py --base fast --teacher lettuce-base --alpha 0.5 \\\n    --epochs 10 --lr 6e-5 --evals 20 --patience 4 --out runs/hall-final\npython scripts/evaluate.py --ckpt runs/hall-final/best\npython scripts/export.py --ckpt runs/hall-final/best --out export/hall-final\npython scripts/eval_unseen.py --model export/hall-final",
+   "student": {
+    "name": "jhu-clsp/ettin-encoder-32m",
+    "params": "32M",
+    "url": "https://huggingface.co/jhu-clsp/ettin-encoder-32m"
+   },
+   "training": {
+    "alpha": 0.5,
+    "epochs": 10,
+    "lr": "6e-5",
+    "evals": 20,
+    "patience": 4,
+    "train_max_len": 2048,
+    "best_step": 3666,
+    "early_stopping": "dev check every half epoch (20 over 10 epochs); stop after 4 checks without improvement; best checkpoint kept"
+   },
+   "splits": {
+    "total": {
+     "train": 26551,
+     "dev": 2305,
+     "test": 3809
+    },
+    "by_dataset": {
+     "halueval": {
+      "train": 9746,
+      "dev": 540,
+      "test": 540
+     },
+     "perturb": {
+      "train": 3884,
+      "dev": 338,
+      "test": 694
+     },
+     "ragtruth": {
+      "train": 12921,
+      "dev": 1427,
+      "test": 2575
+     }
+    }
+   },
+   "dev": {
+    "token_f1": 0.499,
+    "span_f1": 0.4985,
+    "response": {
+     "n": 2305,
+     "precision": 0.7969,
+     "recall": 0.6033,
+     "f1": 0.6867,
+     "accuracy": 0.6972,
+     "auc": 0.7968
+    }
+   },
+   "test": {
+    "token_f1": 0.4905,
+    "span_f1": 0.4842,
+    "response": {
+     "n": 3809,
+     "precision": 0.763,
+     "recall": 0.5704,
+     "f1": 0.6528,
+     "accuracy": 0.7015,
+     "auc": 0.7949
+    },
+    "by_source": {
+     "halueval/dialogue": {
+      "token_f1": 0.0,
+      "response_auc": 0.8459
+     },
+     "halueval/qa": {
+      "token_f1": 0.0,
+      "response_auc": 0.9152
+     },
+     "halueval/summarization": {
+      "token_f1": 0.0,
+      "response_auc": 0.5687
+     },
+     "perturb/entity": {
+      "token_f1": 0.0781,
+      "response_auc": null
+     },
+     "perturb/negation": {
+      "token_f1": 0.0834,
+      "response_auc": null
+     },
+     "perturb/number": {
+      "token_f1": 0.2125,
+      "response_auc": null
+     },
+     "ragtruth/Data2txt": {
+      "token_f1": 0.5461,
+      "response_auc": 0.9107
+     },
+     "ragtruth/QA": {
+      "token_f1": 0.5982,
+      "response_auc": 0.8798
+     },
+     "ragtruth/Summary": {
+      "token_f1": 0.3067,
+      "response_auc": 0.736
+     }
+    }
+   },
+   "unseen": {
+    "sets": {
+     "halubench": {
+      "auc": 0.5635,
+      "f1": 0.5706,
+      "precision": 0.5429,
+      "recall": 0.6012,
+      "accuracy": 0.5475,
+      "n": 1600,
+      "caught": 0.60125,
+      "clean_accepted": 0.49375
+     }
+    }
+   },
+   "architecture": {
+    "architectures": [
+     "ModernBertForTokenClassification"
+    ],
+    "hidden_size": 384,
+    "num_hidden_layers": 10,
+    "num_attention_heads": 6,
+    "intermediate_size": 576,
+    "vocab_size": 50368,
+    "max_position_embeddings": 7999,
+    "global_attn_every_n_layers": 3,
+    "local_attention": 128
+   },
+   "export": {
+    "dir": "hallucination-evals/export/hall-final",
+    "int8_onnx_mb": 31.1,
+    "fp32_onnx_mb": 122.4,
+    "checkpoint_mb": 122.2,
+    "int8_graph": {
+     "opset": 17,
+     "nodes": 1618,
+     "quant_ops": {
+      "DynamicQuantizeLinear": 42,
+      "MatMulInteger": 42
+     },
+     "producer": "onnx.quantize 0.1.0"
+    },
+    "quantization": "Dynamic int8: weights int8, activations quantized per call (DynamicQuantizeLinear + MatMulInteger)"
+   }
+  }
+ }
+}

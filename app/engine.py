@@ -87,6 +87,24 @@ class Engine:
                 "precision": "int8 ONNX", "max_len": self.max_len or "model default",
                 "max_batch_tokens": self.max_batch_tokens}
 
+    def model_files(self):
+        """What is actually deployed: files in each export folder, config, ONNX inputs / outputs."""
+        out = {}
+        for name, meta in METRICS.items():
+            folder, s = ROOT / meta["model"], self.scorers[name]
+            sess = getattr(s.sess, "sess", s.sess)
+            out[name] = {
+                "dir": meta["model"], "model_file": "model.int8.onnx",
+                "files": [{"name": p.name, "bytes": p.stat().st_size, "mb": round(p.stat().st_size / 2 ** 20, 2)}
+                          for p in sorted(folder.iterdir()) if p.is_file() and not p.name.startswith(".")],
+                "config": s.cfg, "threshold": round(float(s.thr), 4), "serve_max_len": s.max_len,
+                "vocab_size": len(s.tok), "load_seconds": self.load_seconds[name],
+                "inputs": [{"name": i.name, "shape": [str(d) for d in i.shape], "type": i.type} for i in sess.get_inputs()],
+                "outputs": [{"name": o.name, "shape": [str(d) for d in o.shape], "type": o.type} for o in sess.get_outputs()],
+                "providers": sess.get_providers(),
+            }
+        return out
+
     # ------------------------------------------------------------------ public API
     def run(self, items, metrics, explain=False):
         """Score a list of items on the chosen metrics in one batched pass per metric.
