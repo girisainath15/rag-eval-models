@@ -880,9 +880,10 @@
     }
     status.className = "status ok";
     status.lastElementChild.textContent =
-      `4 models ready · ${INFO.precision} · ${INFO.cpu_count} CPUs · threads ${INFO.threads} · ORT ${INFO.onnxruntime}`;
+      `4 models ready · ${INFO.precision} · ${INFO.cpu_count} CPUs · threads ${INFO.threads} · ORT ${INFO.onnxruntime}` +
+      (typeof INFO.max_len === "number" ? ` · window ${int(INFO.max_len)} tokens` : "");
     status.title = M.map((m) => `${INFO.metrics[m].label}: threshold ${fmt(INFO.metrics[m].threshold)}, window ${INFO.metrics[m].max_len} tokens, base ${INFO.metrics[m].base}`).join("\n") +
-      `\nMAX_LEN ${INFO.max_len} · MAX_BATCH_TOKENS ${INFO.max_batch_tokens}`;
+      `\nMAX_LEN ${INFO.max_len} (${INFO.max_len_reason || ""}) · MAX_BATCH_TOKENS ${INFO.max_batch_tokens}`;
     Evaluate.init();
     Batch.init();
     Sys.init();

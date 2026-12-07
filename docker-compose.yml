@@ -7,7 +7,7 @@ services:
       - "8000:8000"
     environment:
       ORT_THREADS: "0"            # 0 = all cores the container can use
-      MAX_LEN: "0"                # 0 = models' 8K-token window; 2048 = ~2x faster, ~half the memory on long contexts, scores shift
+      MAX_LEN: "auto"             # auto = 8K window with >= 14 GB RAM, else 2048; 0 = always 8K; 2048 = ~2x faster, ~half the memory, scores shift
       MAX_BATCH_TOKENS: "16384"
       MAX_ROWS: "50000"           # per uploaded file
       MAX_UPLOAD_MB: "200"
