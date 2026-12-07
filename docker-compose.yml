@@ -8,7 +8,7 @@ services:
     environment:
       ORT_THREADS: "0"            # 0 = all cores the container can use
       MAX_LEN: "auto"             # auto = 8K window with >= 14 GB RAM, else 2048; 0 = always 8K; 2048 = ~2x faster, ~half the memory, scores shift
-      MAX_BATCH_TOKENS: "16384"
+      MAX_BATCH_TOKENS: "auto"    # auto = 16384 with >= 14 GB RAM, else 4096 (long contexts: 2.8 GB instead of 7.4 GB peak)
       MAX_ROWS: "50000"           # per uploaded file
       MAX_UPLOAD_MB: "200"
       # Set both to require a login (recommended on a public VM):

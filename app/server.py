@@ -108,6 +108,22 @@ def models():
     return {"cards": cards, "live": state["engine"].model_files()}
 
 
+@app.get("/api/sizing")
+def sizing():
+    """Measured memory / speed per token window (app/sizing.json, from python -m app.sizing) + this server's settings."""
+    from .engine import FULL, FULL_WINDOW_MIN_GB, SMALL, memory_budget
+    path = Path(__file__).resolve().parent / "sizing.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    for sweep in data.get("sweeps", []):
+        for r in sweep["results"]:
+            r.pop("verdicts", None)
+    e, (ram, where) = state["engine"], memory_budget()
+    return {"sweeps": data.get("sweeps", []), "runs": data.get("runs", []),
+            "current": {"max_len": e.max_len, "max_batch_tokens": e.max_batch_tokens, "reason": e.limits_reason,
+                        "ram_gb": round(ram / 2 ** 30, 1), "ram_source": where, "cpus": state["monitor"].info()["cores"],
+                        "auto": {"full_window_min_gb": FULL_WINDOW_MIN_GB, "small": SMALL, "full": FULL}}}
+
+
 # ---------------------------------------------------------------- single evaluation
 
 class EvalRequest(BaseModel):

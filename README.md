@@ -57,6 +57,8 @@ A browser UI and API for the four evaluators:
   - the teacher and student, the training datasets with train / dev / test row counts, the training command and hyperparameters
   - dev, test and unseen-data results, broken down by source
   - the exported ONNX files and their sizes, the config and threshold, and the ONNX inputs and outputs
+- **Sizing**: measured peak memory and speed for each token window (sequence length), and how many records each
+  measurement used. It also shows which settings fit which VM size, and the window this server picked and why.
 
 ### Run it locally
 
@@ -93,20 +95,39 @@ The API is documented at <http://localhost:8000/api/docs>.
 
 ### Speed and memory: what to expect
 
-Speed and memory depend almost entirely on **context length**. Measured on an Apple M5 laptop (10 cores, int8, all 4 metrics):
+Memory depends almost entirely on the **sequence length**: the tokens of query + context + answer, capped by the token
+window (`MAX_LEN`). Longer contexts are split into overlapping windows. Measured with `python -m app.sizing`. Each
+setting ran in a fresh process on the same 16 covidQA rows (HaluBench's longest contexts: average 3.7K tokens,
+longest 5.7K), all 4 metrics, 10 CPUs:
 
-| Input | Speed | Server memory |
+| Window / tokens per call | Peak memory, macOS 24 GB | Peak memory, Docker 8 GB VM | Speed | Verdicts changed (of 64) |
+|---|---|---|---|---|
+| 8K / 16384 (`auto` with 14 GB or more) | 7.3 GB | out of memory | 0.30 rows/s | 0 |
+| 4096 / 8192 | 10.7 GB | out of memory | 0.34 rows/s | 4 |
+| 2048 / 16384 | 9.1 GB | out of memory | 0.53 rows/s | 9 |
+| **2048 / 4096** (`auto` under 14 GB) | 3.1 GB | 2.6 GB | 0.41–0.58 rows/s | 9–10 |
+| 1024 / 2048 | 1.3 GB | 1.0 GB | 0.64–0.84 rows/s | 16–19 |
+| 512 / 2048 | 1.0 GB | 0.7 GB | 0.91–1.09 rows/s | 18–20 |
+
+"Verdicts changed" counts pass/fail decisions (4 metrics × 16 rows) that differ from the full 8K window run one
+sequence per call. Smaller windows are faster and need far less memory. But the model sees less of a long context
+at once, so context relevance and faithfulness verdicts on long rows change. Answer relevance never changed: it does
+not read the context. Rows shorter than the window are unaffected. **When long documents matter, use 16 GB or more.**
+
+Other measurements:
+
+| Input | Speed | Peak memory |
 |---|---|---|
 | One short query / context / answer (Evaluate tab) | ~30–40 ms total | ~0.4 GB |
-| Mixed HaluBench rows (batch 8, includes covidQA) | ~1.3 rows/s, ~4.7 cores busy | peaks ~11–12 GB |
-| Longest covidQA rows (~30K characters, at the 8K-token window) | ~6.6 s/row | peaks ~10–14 GB |
-| Same rows with `MAX_LEN=2048` | ~3.2 s/row | peaks ~6 GB |
+| 8 short multi-chunk rows (`samples/example_chunks.jsonl`) | ~27 rows/s | ~0.35 GB (server, after the run) |
+| 24 mixed HaluBench rows, 8K window (macOS) | 1.1 rows/s | 10.3 GB |
+| The same 24 rows, 8K window (Docker, 8 GB VM) | killed: out of memory | 7.4 GB at the kill |
 
-All 1,000 rows of `halubench_1000.csv` take roughly 10–15 minutes on that laptop (estimated from partial runs).
+All 1,000 rows of `halubench_1000.csv` take roughly 10–15 minutes on a 10-core laptop (estimated from partial runs).
 The 167 covidQA rows (median 16K characters) take most of that time. For a quick test, deselect covidQA in the
-HaluBench sample, or set *Rows*. `MAX_LEN=2048` speeds up long contexts and lowers memory, but on the longest rows
-it changed 5 of 24 verdicts, so keep the default when accuracy matters. Batched scores can differ by about ±0.01
-from batch size 1 because the int8 models quantize per batch.
+HaluBench sample, or set *Rows*. Peak memory stays allocated after a run, because ONNX Runtime keeps its buffers,
+so size the machine for the peak. Batched scores can also differ slightly from one-at-a-time scoring, because the
+int8 models quantize activations per model call. The UI's **Sizing** tab shows all of this, plus the window this server chose.
 
 ### Settings (environment variables)
 
@@ -114,8 +135,8 @@ from batch size 1 because the int8 models quantize per batch.
 |---|---|---|
 | `PORT` | `8000` | Docker only: port inside the container |
 | `ORT_THREADS` | `0` | ONNX Runtime threads; 0 = all cores |
-| `MAX_LEN` | `0` | Token window; 0 = models' 8K window. Lower = faster and less memory on long contexts; scores shift |
-| `MAX_BATCH_TOKENS` | `16384` | Tokens per model call |
+| `MAX_LEN` | `auto` | Token window. `auto` = the models' 8K window when the server has at least 14 GB (container limit or RAM), else 2048. `0` = always 8K. Smaller = much less memory on long contexts; verdicts on long rows can change |
+| `MAX_BATCH_TOKENS` | `auto` | Tokens per model call. `auto` = 16384 with at least 14 GB, else 4096 |
 | `MAX_ROWS` | `50000` | Rows kept per uploaded file |
 | `MAX_UPLOAD_MB` | `200` | Upload size limit |
 | `APP_USERNAME`, `APP_PASSWORD` | unset | Set both to require a login (HTTP Basic) for everything except `/healthz` |
@@ -127,8 +148,12 @@ Runs are kept in memory (the last 30) and cleared when the server restarts. Down
 The image runs the UI, the API and all four models on CPU. No GPU, torch or internet access is needed at
 runtime; the models and sample data are inside the image.
 
-**VM size:** 4+ vCPUs (more cores = faster) and **16 GB RAM** if you will evaluate long contexts at the default
-8K-token window. With 8 GB, set `MAX_LEN: "2048"` in `docker-compose.yml` or keep contexts short. The image is about 1 GB on disk.
+**VM size:** 4+ vCPUs (more cores = faster). Memory:
+- **16 GB** (or more) to use the models' full 8K-token window on long contexts.
+- **8 GB** works with the default `MAX_LEN=auto`. On a machine under 14 GB it switches to 2048-token windows and 4096
+  tokens per model call: the longest HaluBench contexts then peak at about 3 GB instead of being killed for running out of memory.
+
+The UI's **Sizing** tab has the measured numbers. The image is about 1 GB on disk.
 
 **1. Install Docker and git** (Ubuntu / Debian):
 
@@ -156,10 +181,21 @@ and `APP_PASSWORD` in `docker-compose.yml`, set your own values, and run `docker
 Alternatively, keep the port closed and use an SSH tunnel: `ssh -L 8000:localhost:8000 user@vm-ip`, then open http://localhost:8000.
 
 **4. Test it:** the same steps as [Try it](#try-it). To upload a file from your laptop, use the browser.
-For a headless benchmark inside the container:
+Check which token window the server picked for this VM's memory (also shown on the **Sizing** tab):
+
+```bash
+docker compose logs | grep engine     # e.g. [engine] window 2048, 4096 tokens per call (auto: 7.7 GB RAM < 14 GB)
+```
+
+For a headless benchmark, or to measure memory per window on this VM, inside the container:
 
 ```bash
 docker compose exec rag-eval python -m app.bench --file samples/halubench_1000.jsonl --batch 32
+
+# memory per window: stop the server first, since settings that don't fit get killed for memory
+docker compose stop
+docker compose run --rm rag-eval python -m app.sizing --out /tmp/sizing.json   # ~5-10 min, prints a table
+docker compose start
 ```
 
 **Day-to-day:**
@@ -192,6 +228,7 @@ app/                         web UI + API (FastAPI) and the CLI benchmark
   system.py                  CPU / memory sampling (container-aware)
   server.py, static/         API, Server-Sent Events stream, single-page UI (no CDN; works offline)
   bench.py                   python -m app.bench
+  sizing.py, sizing.json     memory / speed per token window (python -m app.sizing), shown on the Sizing tab
   model_cards.json           training facts shown on the Models page (built by build_model_cards.py)
   requirements.txt           UI dependencies
 samples/                     test data (see samples/README.md)

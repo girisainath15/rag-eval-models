@@ -120,13 +120,14 @@
 
   // ------------------------------------------------------------------ tabs
   function showTab(name) {
-    if (!["evaluate", "batch", "results", "models"].includes(name)) name = "evaluate";
+    if (!["evaluate", "batch", "results", "models", "sizing"].includes(name)) name = "evaluate";
     $$(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + name));
     $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === name));
     if (!INFO) return;
     if (name === "batch") Batch.history();
     if (name === "results") Results.jobs();
     if (name === "models") Models.show();
+    if (name === "sizing") Sizing.show();
   }
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 
@@ -868,6 +869,126 @@
     },
   };
 
+  // ------------------------------------------------------------------ Sizing page (measured memory and speed per token window)
+  const Sizing = {
+    loaded: false,
+    async show() {
+      if (this.loaded) return;
+      let d;
+      try { d = await api("/api/sizing"); } catch (e) { $("#sizing-body").textContent = e.message; return; }
+      this.loaded = true;
+      $("#sizing-body").outerHTML = `<div id="sizing-body" style="display:flex;flex-direction:column;gap:16px">${this.render(d)}</div>`;
+    },
+    win: (w) => (w ? int(w) : "7,999 <span class='muted small'>(full 8K)</span>"),
+    tpc: (t) => (t === 1 ? "1 sequence" : int(t)),
+    gb: (m) => (m == null ? "–" : `${(m / 1024).toFixed(1)} GB`),
+    key: (r) => `${r.window}:${r.max_batch_tokens}`,
+    memBar(m, ramGb, status) {
+      if (status && status.startsWith("killed")) return `<span class="pill-bad">out of memory</span>`;
+      if (m == null) return `<span class="muted">${esc(status || "–")}</span>`;
+      const f = Math.min(1, m / 1024 / ramGb), cls = f > 0.75 ? "bad" : f > 0.5 ? "warn" : "mid";
+      return `<div class="memcell"><b>${this.gb(m)}</b><div class="meter" title="${pct(f, 0)} of ${ramGb} GB"><div class="fill ${cls}" style="width:${(f * 100).toFixed(1)}%"></div></div></div>`;
+    },
+    autoTag(c, r) {
+      const a = c.auto, same = (x) => r.window === x.max_len && r.max_batch_tokens === x.max_batch_tokens;
+      return same(a.full) ? `<span class="pill-auto">auto ≥ ${a.full_window_min_gb} GB</span>`
+        : same(a.small) ? `<span class="pill-auto">auto &lt; ${a.full_window_min_gb} GB</span>` : "";
+    },
+    changes(r) {
+      if (r.window === 0 && r.max_batch_tokens === 1) return `<span class="muted">reference</span>`;
+      if (!r.verdict_changes) return "–";
+      const n = Object.values(r.verdict_changes).reduce((s, x) => s + x, 0);
+      const tip = Object.entries(r.verdict_changes).map(([m, x]) => `${((INFO && INFO.metrics[m]) || {}).label || m}: ${x}`).join("\n");
+      return `<span title="${esc(tip)}" class="${n ? "" : "score-hi"}">${n} of ${int(r.verdicts_compared)}</span>`;
+    },
+    // Largest window (then fastest) whose measured peak fits in ~70% of the RAM, from every machine's measurements.
+    recommend(sweeps) {
+      const best = {};
+      for (const s of sweeps) for (const r of s.results) {
+        const k = this.key(r), b = best[k] || (best[k] = { window: r.window, max_batch_tokens: r.max_batch_tokens, peak: null, speed: null, changes: r.verdict_changes, compared: r.verdicts_compared, oom: [] });
+        if (r.status === "ok") { b.peak = Math.max(b.peak || 0, r.peak_rss_mb); b.speed = Math.max(b.speed || 0, r.rows_per_sec); }
+        else if (r.status.startsWith("killed")) b.oom.push(s.env.ram_gb);
+        if (r.verdict_changes) { b.changes = r.verdict_changes; b.compared = r.verdicts_compared; }
+      }
+      const cands = Object.values(best).filter((b) => b.peak && b.max_batch_tokens > 1);
+      return [4, 8, 16, 32].map((ram) => {
+        const fit = cands.filter((b) => b.peak / 1024 <= ram * 0.7 && !b.oom.some((g) => g >= ram));
+        fit.sort((x, y) => (y.window || 7999) - (x.window || 7999) || y.speed - x.speed);
+        return { ram, pick: fit[0] };
+      });
+    },
+    render(d) {
+      const c = d.current, sweeps = d.sweeps || [], runs = d.runs || [];
+      const evals = sweeps.reduce((s, w) => s + w.dataset.rows * w.results.filter((r) => r.status === "ok").length, 0) + runs.reduce((s, r) => s + (r.records_done ?? r.records ?? 0), 0);
+      const settings = sweeps.reduce((s, w) => s + w.results.length, 0) + runs.length;
+      const head = `<div class="panel">
+        <div class="panel-head"><h2>Sizing: memory and speed by sequence length</h2><span class="muted small">${int(evals)} records evaluated across ${settings} measured runs</span></div>
+        <p class="lead">How much memory the four evaluators need depends on the <b>sequence length</b>: tokens of query + context + answer, capped by the
+          token window (<code>MAX_LEN</code>). Longer contexts are split into overlapping windows. Measured with <code>python -m app.sizing</code>: each setting runs in a
+          fresh process on the same rows, and "peak" is that process's maximum memory.</p>
+        <div class="stats">
+          <div class="stat accent"><div class="k">This server: window</div><div class="v">${c.max_len ? int(c.max_len) : "7,999"}<small>tokens</small></div><div class="d">${c.max_len ? "long contexts split into windows" : "the models' full 8K window"}</div></div>
+          <div class="stat"><div class="k">Tokens per model call</div><div class="v">${int(c.max_batch_tokens)}</div><div class="d">MAX_BATCH_TOKENS</div></div>
+          <div class="stat"><div class="k">Memory available</div><div class="v">${fmt(c.ram_gb, 1)}<small>GB</small></div><div class="d">${esc(c.ram_source)} · ${fmt(c.cpus, 0)} CPUs</div></div>
+          <div class="stat"><div class="k">Why</div><div class="d" style="font-size:12.5px;color:var(--text);margin-top:4px">${esc(c.reason)}</div></div>
+        </div>
+        <p class="note" style="margin-top:0">Auto rule: at least ${c.auto.full_window_min_gb} GB → window ${c.auto.full.max_len ? int(c.auto.full.max_len) : "7,999 (8K)"}, ${int(c.auto.full.max_batch_tokens)} tokens per call;
+          less → window ${int(c.auto.small.max_len)}, ${int(c.auto.small.max_batch_tokens)} tokens per call. Set <code>MAX_LEN</code> / <code>MAX_BATCH_TOKENS</code> to override.</p>
+      </div>`;
+      if (!sweeps.length) return head + `<div class="panel empty">No measurements yet. Run <code>python -m app.sizing</code>.</div>`;
+
+      const tables = sweeps.map((s) => {
+        const ds = s.dataset, rs = [...s.results].sort((a, b) => (b.window || 7999) - (a.window || 7999) || b.max_batch_tokens - a.max_batch_tokens);
+        return `<div class="sweep-head"><h3>${esc(s.label)}</h3><span class="muted small">${esc(s.env.machine)} · ONNX Runtime ${esc(s.env.onnxruntime)} · ${esc(s.env.date)}</span></div>
+          <p class="muted small" style="margin:0 0 8px"><b>${int(ds.rows)} records</b> of ${esc(ds.name)} (seed ${ds.seed}) · avg ${int(ds.avg_tokens)} tokens, longest ${int(ds.max_tokens)}
+            (${int(ds.avg_context_chars)} / ${int(ds.max_context_chars)} context characters) · ${ds.rows_over_2048_tokens} of ${ds.rows} rows over 2,048 tokens · ${s.batch} rows per engine call</p>
+          <div class="table-wrap"><table class="grid"><thead><tr><th>Window (seq length)</th><th>Tokens per call</th><th>Peak memory <span class="muted small">(bar = share of ${s.env.ram_gb} GB)</span></th>
+            <th class="n">Models loaded</th><th class="n">Speed</th><th class="n">Time per row</th><th class="n">Total</th><th class="n">Verdicts changed</th></tr></thead><tbody>
+          ${rs.map((r) => { const cur = r.window === c.max_len && r.max_batch_tokens === c.max_batch_tokens;
+            return `<tr class="${cur ? "current" : ""}" title="${cur ? "This server's current setting" : ""}"><td>${this.win(r.window)}${this.autoTag(c, r)}</td><td>${this.tpc(r.max_batch_tokens)}</td>
+              <td>${this.memBar(r.peak_rss_mb, s.env.ram_gb, r.status)}</td><td class="n muted">${this.gb(r.loaded_rss_mb)}</td>
+              <td class="n">${r.rows_per_sec != null ? `${fmt(r.rows_per_sec, 2)} <span class="muted small">rows/s</span>` : "–"}</td>
+              <td class="n">${r.s_per_row != null ? dur(r.s_per_row) : "–"}</td><td class="n">${r.seconds != null ? dur(r.seconds) : r.after_seconds != null ? `<span class="muted">after ${dur(r.after_seconds)}</span>` : "–"}</td>
+              <td class="n">${this.changes(r)}</td></tr>`; }).join("")}
+          </tbody></table></div>`;
+      }).join("");
+      const measured = `<div class="panel"><div class="panel-head"><h2>Peak memory by sequence length</h2><span class="muted small">longest HaluBench contexts (covidQA)</span></div>
+        ${tables}
+        <p class="note">"Verdicts changed" = pass/fail decisions (4 metrics × rows) that differ from the reference: the full 8K window with one sequence per model call.
+          Batching several sequences per call shifts int8 scores slightly, and smaller windows let the model see less context at once. Hover for the per-metric split.
+          Memory stays allocated after a run (ONNX Runtime keeps its buffers), so size the machine for the peak. Short inputs need far less: see the 8 short sample rows under End-to-end runs.</p></div>`;
+
+      const rec = this.recommend(sweeps);
+      const recPanel = `<div class="panel"><div class="panel-head"><h2>Which settings for which VM</h2><span class="muted small">largest window whose measured peak fits in ~70% of RAM</span></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>VM memory</th><th>MAX_LEN (window)</th><th>MAX_BATCH_TOKENS</th><th>Measured peak</th><th class="n">Speed on long rows</th><th class="n">Verdicts changed</th><th></th></tr></thead><tbody>
+        ${rec.map(({ ram, pick: p }) => p ? `<tr class="${Math.abs(ram - c.ram_gb) < 2 ? "current" : ""}"><td><b>${ram} GB</b></td><td><code>${p.window}</code> <span class="muted small">${p.window ? "" : "(full 8K)"}</span></td><td><code>${p.max_batch_tokens}</code></td>
+            <td>${this.gb(p.peak)}</td><td class="n">${fmt(p.speed, 2)} <span class="muted small">rows/s</span></td>
+            <td class="n">${p.changes ? `${Object.values(p.changes).reduce((s, x) => s + x, 0)} of ${int(p.compared)}` : "–"}</td><td>${this.autoTag(c, p)}</td></tr>`
+          : `<tr><td><b>${ram} GB</b></td><td colspan="6" class="muted">no measured setting fits</td></tr>`).join("")}
+        </tbody></table></div>
+        <p class="note">Speeds are from the measurements above (10 CPUs; covidQA rows average ~4K tokens). Fewer cores scale speed down roughly in proportion; memory does not depend on cores.
+          The default <code>auto</code> setting picks the 8K window at ${c.auto.full_window_min_gb} GB or more and the small-memory setting below that.</p></div>`;
+
+      const runsPanel = runs.length ? `<div class="panel"><div class="panel-head"><h2>End-to-end runs</h2><span class="muted small">through the server, as in the Batch tab</span></div>
+        <div class="table-wrap"><table class="grid"><thead><tr><th>Where</th><th>Data</th><th class="n">Records</th><th class="n">Avg context</th><th>Window / tokens per call</th>
+          <th class="n">Batch</th><th class="n">Total time</th><th class="n">Speed</th><th>Peak memory</th><th>Result</th></tr></thead><tbody>
+        ${runs.map((r) => `<tr><td>${esc(r.where)}</td><td>${esc(r.dataset)}</td><td class="n"><b>${int(r.records)}</b></td><td class="n">${r.avg_context_chars ? kch(r.avg_context_chars) : "–"}</td>
+          <td>${r.window ? int(r.window) : "7,999"} / ${int(r.max_batch_tokens)}</td><td class="n">${r.batch ?? "–"}</td><td class="n">${r.seconds != null ? dur(r.seconds) : "–"}</td>
+          <td class="n">${r.rows_per_sec != null ? `${fmt(r.rows_per_sec, 2)} <span class="muted small">rows/s</span>` : "–"}</td>
+          <td>${this.memBar(r.peak_rss_mb, r.ram_gb, r.outcome && r.outcome.startsWith("killed") ? r.outcome : null)}</td>
+          <td>${r.outcome && r.outcome !== "ok" ? `<span class="pill-bad">${esc(r.outcome)}</span>` : `<span class="score-hi">ok</span>`}${r.note ? ` <span class="muted small">${esc(r.note)}</span>` : ""}</td></tr>`).join("")}
+        </tbody></table></div></div>` : "";
+
+      const how = `<div class="panel"><div class="panel-head"><h2>Measure your own machine</h2></div>
+        <pre class="cmd">python -m app.sizing                                   # 16 covidQA rows x 7 settings, ~5-10 min
+python -m app.sizing --rows 32 --configs 2048:4096 0:16384 --label "my VM"
+docker compose stop && docker compose run --rm rag-eval python -m app.sizing --out /tmp/sizing.json && docker compose start</pre>
+        <p class="note">Results are merged into <code>app/sizing.json</code> (or <code>--out</code>), which this page shows. A setting is <code>WINDOW:TOKENS</code>; window 0 = 8K, tokens 1 = one sequence per call (the reference).
+          In Docker, stop the server while measuring: settings that don't fit are killed for memory, and they could take the server down with them.</p></div>`;
+      return head + recPanel + measured + runsPanel + how;
+    },
+  };
+
   // ------------------------------------------------------------------ boot
   async function boot() {
     const status = $("#status");
@@ -883,7 +1004,7 @@
       `4 models ready · ${INFO.precision} · ${INFO.cpu_count} CPUs · threads ${INFO.threads} · ORT ${INFO.onnxruntime}` +
       (typeof INFO.max_len === "number" ? ` · window ${int(INFO.max_len)} tokens` : "");
     status.title = M.map((m) => `${INFO.metrics[m].label}: threshold ${fmt(INFO.metrics[m].threshold)}, window ${INFO.metrics[m].max_len} tokens, base ${INFO.metrics[m].base}`).join("\n") +
-      `\nMAX_LEN ${INFO.max_len} (${INFO.max_len_reason || ""}) · MAX_BATCH_TOKENS ${INFO.max_batch_tokens}`;
+      `\nMAX_LEN ${INFO.max_len} · MAX_BATCH_TOKENS ${INFO.max_batch_tokens} (${INFO.limits_reason || ""})`;
     Evaluate.init();
     Batch.init();
     Sys.init();

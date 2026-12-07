@@ -1,0 +1,447 @@
+{
+ "sweeps": [
+  {
+   "label": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "env": {
+    "machine": "Linux aarch64",
+    "in_container": true,
+    "cpus": 10,
+    "ram_gb": 7.7,
+    "onnxruntime": "1.32.0",
+    "date": "2026-12-07"
+   },
+   "dataset": {
+    "name": "HaluBench covidQA",
+    "sources": [
+     "covidQA"
+    ],
+    "seed": 7,
+    "rows": 16,
+    "avg_context_chars": 16908,
+    "max_context_chars": 25204,
+    "avg_tokens": 3668,
+    "max_tokens": 5732,
+    "rows_over_2048_tokens": 12,
+    "rows_over_8k_tokens": 0
+   },
+   "batch": 32,
+   "results": [
+    {
+     "window": 0,
+     "max_batch_tokens": 1,
+     "status": "killed (out of memory)",
+     "after_seconds": 46.3
+    },
+    {
+     "window": 0,
+     "max_batch_tokens": 16384,
+     "status": "killed (out of memory)",
+     "after_seconds": 22.0
+    },
+    {
+     "window": 4096,
+     "max_batch_tokens": 8192,
+     "status": "killed (out of memory)",
+     "after_seconds": 20.5
+    },
+    {
+     "window": 2048,
+     "max_batch_tokens": 16384,
+     "status": "killed (out of memory)",
+     "after_seconds": 22.7
+    },
+    {
+     "window": 2048,
+     "max_batch_tokens": 4096,
+     "status": "ok",
+     "seconds": 39.15,
+     "rows_per_sec": 0.409,
+     "s_per_row": 2.447,
+     "peak_rss_mb": 2691.7,
+     "loaded_rss_mb": 323.3,
+     "load_seconds": 1.15,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0100011001001000",
+      "faithfulness": "0110111101111011",
+      "hallucination": "1110110010111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 3,
+      "faithfulness": 5,
+      "hallucination": 2
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 1024,
+     "max_batch_tokens": 2048,
+     "status": "ok",
+     "seconds": 25.08,
+     "rows_per_sec": 0.638,
+     "s_per_row": 1.567,
+     "peak_rss_mb": 1046.7,
+     "loaded_rss_mb": 321.4,
+     "load_seconds": 1.01,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0110111101011000",
+      "faithfulness": "0111111111111111",
+      "hallucination": "1010111111111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 7,
+      "faithfulness": 8,
+      "hallucination": 4
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 512,
+     "max_batch_tokens": 2048,
+     "status": "ok",
+     "seconds": 17.56,
+     "rows_per_sec": 0.911,
+     "s_per_row": 1.097,
+     "peak_rss_mb": 739.8,
+     "loaded_rss_mb": 321.4,
+     "load_seconds": 1.01,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0111111111101110",
+      "faithfulness": "0010111111111111",
+      "hallucination": "1100111011111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 9,
+      "faithfulness": 8,
+      "hallucination": 3
+     },
+     "verdicts_compared": 64
+    }
+   ]
+  },
+  {
+   "label": "macOS (native) \u00b7 10 CPUs \u00b7 24 GB",
+   "env": {
+    "machine": "Darwin arm64",
+    "in_container": false,
+    "cpus": 10,
+    "ram_gb": 24.0,
+    "onnxruntime": "1.32.0",
+    "date": "2026-12-08"
+   },
+   "dataset": {
+    "name": "HaluBench covidQA",
+    "sources": [
+     "covidQA"
+    ],
+    "seed": 7,
+    "rows": 16,
+    "avg_context_chars": 16908,
+    "max_context_chars": 25204,
+    "avg_tokens": 3668,
+    "max_tokens": 5732,
+    "rows_over_2048_tokens": 12,
+    "rows_over_8k_tokens": 0
+   },
+   "batch": 32,
+   "results": [
+    {
+     "window": 0,
+     "max_batch_tokens": 1,
+     "status": "ok",
+     "seconds": 47.01,
+     "rows_per_sec": 0.34,
+     "s_per_row": 2.938,
+     "peak_rss_mb": 5236.4,
+     "loaded_rss_mb": 534.2,
+     "load_seconds": 1.33,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0100001001000010",
+      "faithfulness": "0100011000110011",
+      "hallucination": "1110111010110111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 0,
+      "faithfulness": 0,
+      "hallucination": 0
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 0,
+     "max_batch_tokens": 16384,
+     "status": "ok",
+     "seconds": 52.74,
+     "rows_per_sec": 0.303,
+     "s_per_row": 3.297,
+     "peak_rss_mb": 7489.0,
+     "loaded_rss_mb": 525.2,
+     "load_seconds": 1.15,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0100001001000010",
+      "faithfulness": "0100011000110011",
+      "hallucination": "1110111010110111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 0,
+      "faithfulness": 0,
+      "hallucination": 0
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 4096,
+     "max_batch_tokens": 8192,
+     "status": "ok",
+     "seconds": 47.07,
+     "rows_per_sec": 0.34,
+     "s_per_row": 2.942,
+     "peak_rss_mb": 10951.2,
+     "loaded_rss_mb": 525.1,
+     "load_seconds": 1.54,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0100001001001010",
+      "faithfulness": "0100111000111011",
+      "hallucination": "1110111010111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 1,
+      "faithfulness": 2,
+      "hallucination": 1
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 2048,
+     "max_batch_tokens": 16384,
+     "status": "ok",
+     "seconds": 30.03,
+     "rows_per_sec": 0.533,
+     "s_per_row": 1.877,
+     "peak_rss_mb": 9330.8,
+     "loaded_rss_mb": 522.0,
+     "load_seconds": 1.14,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0110011101001010",
+      "faithfulness": "0100111110111011",
+      "hallucination": "1110111010111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 4,
+      "faithfulness": 4,
+      "hallucination": 1
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 2048,
+     "max_batch_tokens": 4096,
+     "status": "ok",
+     "seconds": 27.83,
+     "rows_per_sec": 0.575,
+     "s_per_row": 1.739,
+     "peak_rss_mb": 3174.0,
+     "loaded_rss_mb": 538.0,
+     "load_seconds": 1.14,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0110011101001010",
+      "faithfulness": "0100111110111011",
+      "hallucination": "1110111010111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 4,
+      "faithfulness": 4,
+      "hallucination": 1
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 1024,
+     "max_batch_tokens": 2048,
+     "status": "ok",
+     "seconds": 19.04,
+     "rows_per_sec": 0.84,
+     "s_per_row": 1.19,
+     "peak_rss_mb": 1320.2,
+     "loaded_rss_mb": 526.6,
+     "load_seconds": 1.16,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0110111101111010",
+      "faithfulness": "0101111111111111",
+      "hallucination": "1110111110111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 7,
+      "faithfulness": 7,
+      "hallucination": 2
+     },
+     "verdicts_compared": 64
+    },
+    {
+     "window": 512,
+     "max_batch_tokens": 2048,
+     "status": "ok",
+     "seconds": 14.64,
+     "rows_per_sec": 1.093,
+     "s_per_row": 0.915,
+     "peak_rss_mb": 989.7,
+     "loaded_rss_mb": 524.9,
+     "load_seconds": 1.15,
+     "verdicts": {
+      "answer_relevance": "0011011010101101",
+      "context_relevance": "0111111111101110",
+      "faithfulness": "0101111110011111",
+      "hallucination": "1100111010111111"
+     },
+     "verdict_changes": {
+      "answer_relevance": 0,
+      "context_relevance": 9,
+      "faithfulness": 7,
+      "hallucination": 2
+     },
+     "verdicts_compared": 64
+    }
+   ]
+  }
+ ],
+ "runs": [
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "halubench_1000.csv, first 24 rows (mixed sources)",
+   "records": 24,
+   "avg_context_chars": 3466,
+   "batch": 8,
+   "window": 0,
+   "max_batch_tokens": 16384,
+   "records_done": 0,
+   "outcome": "killed (out of memory)",
+   "note": "server OOM-killed at 7.4 GB and restarted, losing the run. This is why MAX_LEN=auto exists."
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "halubench_1000.csv, first 24 rows (mixed sources)",
+   "records": 24,
+   "avg_context_chars": 3466,
+   "batch": 8,
+   "window": 2048,
+   "max_batch_tokens": 16384,
+   "seconds": 13.6,
+   "rows_per_sec": 1.76,
+   "peak_rss_mb": 4743,
+   "outcome": "ok"
+  },
+  {
+   "where": "macOS (native) \u00b7 10 CPUs \u00b7 24 GB",
+   "ram_gb": 24.0,
+   "cpus": 10,
+   "dataset": "halubench_1000.csv, first 24 rows (mixed sources)",
+   "records": 24,
+   "avg_context_chars": 3466,
+   "batch": 8,
+   "window": 0,
+   "max_batch_tokens": 16384,
+   "seconds": 21.0,
+   "rows_per_sec": 1.14,
+   "peak_rss_mb": 10547,
+   "outcome": "ok"
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "HaluBench covidQA (seed 7)",
+   "records": 32,
+   "avg_context_chars": 16455,
+   "batch": 32,
+   "window": 2048,
+   "max_batch_tokens": 16384,
+   "seconds": 66.7,
+   "rows_per_sec": 0.48,
+   "peak_rss_mb": 7426,
+   "outcome": "ok",
+   "note": "survived with 0.3 GB to spare"
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "HaluBench covidQA (seed 7)",
+   "records": 32,
+   "avg_context_chars": 16455,
+   "batch": 32,
+   "window": 2048,
+   "max_batch_tokens": 8192,
+   "seconds": 69.6,
+   "rows_per_sec": 0.46,
+   "peak_rss_mb": 5963,
+   "outcome": "ok"
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "HaluBench covidQA (seed 7)",
+   "records": 32,
+   "avg_context_chars": 16455,
+   "batch": 32,
+   "window": 2048,
+   "max_batch_tokens": 4096,
+   "seconds": 76.2,
+   "rows_per_sec": 0.42,
+   "peak_rss_mb": 2816,
+   "outcome": "ok"
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "HaluBench covidQA (seed 7)",
+   "records": 32,
+   "avg_context_chars": 16455,
+   "batch": 32,
+   "window": 2048,
+   "max_batch_tokens": 2048,
+   "seconds": 66.7,
+   "rows_per_sec": 0.48,
+   "peak_rss_mb": 1478,
+   "outcome": "ok"
+  },
+  {
+   "where": "Docker \u00b7 10 CPUs \u00b7 7.7 GB (8 GB VM)",
+   "ram_gb": 7.7,
+   "cpus": 10,
+   "dataset": "samples/example_chunks.jsonl (short, multi-chunk)",
+   "records": 8,
+   "avg_context_chars": 167,
+   "batch": 4,
+   "window": 0,
+   "max_batch_tokens": 16384,
+   "seconds": 0.3,
+   "rows_per_sec": 27.03,
+   "outcome": "ok",
+   "peak_rss_mb": 346,
+   "note": "memory read after the run"
+  }
+ ]
+}

@@ -43,28 +43,37 @@ METRICS = {
 }
 
 
-FULL_WINDOW_MIN_GB = 14   # MAX_LEN=auto: the 8K window needs this much RAM (long contexts peak at 10-14 GB)
-AUTO_SMALL_WINDOW = 2048  # ...otherwise this window, which peaks around 6 GB
+FULL_WINDOW_MIN_GB = 14   # "auto": the 8K window needs this much RAM (long contexts peak at 10-14 GB)
+SMALL = {"max_len": 2048, "max_batch_tokens": 4096}   # "auto" below that: long contexts peak at ~3 GB
+FULL = {"max_len": 0, "max_batch_tokens": 16384}
 
 
-def resolve_max_len(value):
-    """MAX_LEN is a token count (0 = the models' own 8K window) or "auto" (default): the 8K window when this
-    server has at least FULL_WINDOW_MIN_GB of RAM (cgroup limit inside a container, else physical RAM), otherwise
-    2048, so a small VM does not run out of memory on long contexts. Returns (max_len, human-readable reason)."""
-    v = str(value or "auto").strip().lower()
-    if v != "auto":
-        n = int(v)
-        return n, (f"MAX_LEN={n}" if n else "MAX_LEN=0 (models' 8K window)")
+def memory_budget():
+    """(bytes, where): the container memory limit when one is set, else physical RAM."""
     import psutil
     from .system import cgroup_limits
-    limit = cgroup_limits()[1]
-    ram = min(x for x in (limit, psutil.virtual_memory().total) if x)
-    gb = ram / 2 ** 30
-    where = "container memory limit" if limit and limit <= psutil.virtual_memory().total else "RAM"
-    if gb >= FULL_WINDOW_MIN_GB:
-        return 0, f"auto: {gb:.1f} GB {where} >= {FULL_WINDOW_MIN_GB} GB, models' 8K window"
-    return AUTO_SMALL_WINDOW, (f"auto: {gb:.1f} GB {where} < {FULL_WINDOW_MIN_GB} GB, so {AUTO_SMALL_WINDOW}-token "
-                               f"windows (set MAX_LEN=0 for the full 8K window)")
+    total, limit = psutil.virtual_memory().total, cgroup_limits()[1]
+    return (limit, "container memory limit") if limit and limit < total else (total, "RAM")
+
+
+def resolve_limits(max_len="auto", max_batch_tokens="auto"):
+    """MAX_LEN (token window, 0 = the models' own 8K) and MAX_BATCH_TOKENS (tokens per model call) are numbers or
+    "auto" (the default). auto picks the full 8K window and 16384 tokens per call when this server has at least
+    FULL_WINDOW_MIN_GB, otherwise a 2048 window and 4096 tokens per call, so a small VM does not run out of memory
+    on long contexts. Measured with `python -m app.sizing` on 16 covidQA rows (avg 3.7K tokens) in an 8 GB container:
+    OOM-killed at the 8K window, at 4096 windows and at 2048 / 16384; 2.6 GB peak at 2048 / 4096 (app/sizing.json).
+    Returns (max_len, max_batch_tokens, reason)."""
+    ml, bt = (str(v or "auto").strip().lower() for v in (max_len, max_batch_tokens))
+    if ml == "auto" or bt == "auto":
+        ram, where = memory_budget()
+        gb = ram / 2 ** 30
+        pick = FULL if gb >= FULL_WINDOW_MIN_GB else SMALL
+        why = f"auto: {gb:.1f} GB {where} {'>=' if pick is FULL else '<'} {FULL_WINDOW_MIN_GB} GB"
+    else:
+        pick, why = {}, "set explicitly"
+    out_ml = pick["max_len"] if ml == "auto" else int(ml)
+    out_bt = pick["max_batch_tokens"] if bt == "auto" else int(bt)
+    return out_ml, out_bt, why
 
 
 def has_input(item, field):
@@ -83,9 +92,10 @@ class Engine:
         self.threads = int(os.environ.get("ORT_THREADS", "0")) if threads is None else int(threads)
         # Window in tokens (0 = each model's trained window, 7999). Lower = faster and far less memory on
         # long contexts (they are split into overlapping windows) but scores on those rows shift.
-        self.max_len, self.max_len_reason = resolve_max_len(os.environ.get("MAX_LEN", "auto"))
-        print(f"[engine] window: {self.max_len or 'models default (7999)'} ({self.max_len_reason})", flush=True)
-        self.max_batch_tokens = int(os.environ.get("MAX_BATCH_TOKENS", "16384"))
+        self.max_len, self.max_batch_tokens, self.limits_reason = resolve_limits(
+            os.environ.get("MAX_LEN", "auto"), os.environ.get("MAX_BATCH_TOKENS", "auto"))
+        print(f"[engine] window {self.max_len or 'models default (7999)'}, {self.max_batch_tokens} tokens per call "
+              f"({self.limits_reason})", flush=True)
         # The tokenizers are not safe to call from two threads at once (truncation settings are
         # mutated per call), so every model call goes through this lock.
         self.lock = threading.Lock()
@@ -110,7 +120,7 @@ class Engine:
         return {"metrics": out, "threads": self.threads or "auto (all cores)",
                 "cpu_count": os.cpu_count(), "onnxruntime": onnxruntime.__version__,
                 "precision": "int8 ONNX", "max_len": self.max_len or "model default",
-                "max_len_reason": self.max_len_reason,
+                "limits_reason": self.limits_reason,
                 "max_batch_tokens": self.max_batch_tokens}
 
     def model_files(self):
