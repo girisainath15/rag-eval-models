@@ -143,6 +143,30 @@ int8 models quantize activations per model call. The UI's **Sizing** tab shows a
 
 Runs are kept in memory (the last 30) and cleared when the server restarts. Download results you want to keep.
 
+#### Batch size vs `MAX_BATCH_TOKENS`
+
+These are two different knobs:
+
+| Setting | Where | Counts | What it controls |
+|---|---|---|---|
+| **Batch size** | UI "Batch size", API `batch_size`, `python -m app.bench --batch` | **records** (rows) | How many rows the server takes at a time: how often live results and progress update. It barely affects memory. |
+| **`MAX_BATCH_TOKENS`** | environment variable | **tokens** | How many tokens go into one model call. The text of those rows is cut into calls of at most this many tokens (at least 1 sequence, at most 64). **This drives peak memory.** |
+
+Example: 32 long rows, a 2048-token window and `MAX_BATCH_TOKENS=4096` go through the model two windows at a time.
+In an 8 GB VM that peaked at 2.6 GB. With 16384 tokens per call (eight windows at a time), the server ran out
+of memory and was killed. Speed was about the same either way.
+
+Both `MAX_LEN` and `MAX_BATCH_TOKENS` default to `auto`, which looks at the server's memory (the container limit
+if one is set, else RAM):
+
+| Server memory | Window (`MAX_LEN`) | Tokens per call (`MAX_BATCH_TOKENS`) | Long contexts peak at | Verdicts vs full 8K window |
+|---|---|---|---|---|
+| 14 GB or more | 8K (`0`) | 16384 | ~7.3 GB (up to ~10–14 GB on the very longest rows) | unchanged |
+| under 14 GB | 2048 | 4096 | ~2.6–3.1 GB | ~1 in 7 changed on long documents (9–10 of 64) |
+
+Setting either variable to a number overrides `auto`. The chosen values are printed at startup
+(`[engine] window ...`) and shown on the **Sizing** tab and in the tooltip of the status pill.
+
 ## Deploy on a VM with Docker
 
 The image runs the UI, the API and all four models on CPU. No GPU, torch or internet access is needed at
@@ -152,6 +176,8 @@ runtime; the models and sample data are inside the image.
 - **16 GB** (or more) to use the models' full 8K-token window on long contexts.
 - **8 GB** works with the default `MAX_LEN=auto`. On a machine under 14 GB it switches to 2048-token windows and 4096
   tokens per model call: the longest HaluBench contexts then peak at about 3 GB instead of being killed for running out of memory.
+  The cost: on long documents about 1 in 7 pass/fail verdicts differ from the full 8K window. Short inputs are unaffected.
+  **If long documents matter, use 16 GB.** See [Batch size vs `MAX_BATCH_TOKENS`](#batch-size-vs-max_batch_tokens).
 
 The UI's **Sizing** tab has the measured numbers. The image is about 1 GB on disk.
 
@@ -174,6 +200,22 @@ curl http://localhost:8000/healthz                      # {"ok":true}
 ```
 
 Build on the VM itself: that gives an image for the VM's CPU architecture (x86-64 or ARM).
+
+**Without compose**, the same thing with plain Docker:
+
+```bash
+docker build -t rag-eval .
+docker run -d --name rag-eval -p 8000:8000 --restart unless-stopped rag-eval
+# optional: -e MAX_LEN=0 -e MAX_BATCH_TOKENS=16384      force the full 8K window (needs ~16 GB)
+# optional: -e APP_USERNAME=me -e APP_PASSWORD=secret   require a login
+# optional: --cpus 4 --memory 8g                         cap resources (auto then sizes for 8 GB)
+docker logs rag-eval | grep engine                       # the window it picked
+docker rm -f rag-eval                                    # stop and remove
+```
+
+**Change settings with compose:** edit the `environment:` block in `docker-compose.yml` (for example
+`MAX_LEN: "0"` and `MAX_BATCH_TOKENS: "16384"` to force the full window, or the login variables), then run
+`docker compose up -d` to recreate the container.
 
 **3. Open it:** http://&lt;vm-ip&gt;:8000. Allow inbound TCP 8000 in the VM's firewall or cloud security group
 (`sudo ufw allow 8000/tcp` with ufw). On a public IP, **turn on the login** first: uncomment `APP_USERNAME`
